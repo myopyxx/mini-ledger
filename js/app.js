@@ -1,3 +1,4 @@
+import { initialFilters, updateFilters, countRules, selectOperations, sortLabels, kindLabels } from './filters.js';
 import { createScreens } from './screens.js';
 import { bindChrome, installPressFeedback, fitAmount, animate, captureRows, settleRows, carrotFlash } from './micro.js';
 import { clearHistory, applyCurrentBudget, validateEntryDate, refreshCarrot } from './ledger-actions.js';
@@ -34,8 +35,8 @@ let renderedCarrotCount = 0;
 let sheetController = null;
 let sheetKind = null;
 let draft = null;
-let selectedAccount = null;
-let searchQuery = '';
+let filters = initialFilters();
+let filterDraft = null;
 let onboardingStep = data.settings.budgetConfigured ? 2 : 1;
 let toastTimer = null;
 let undoAction = null;
@@ -266,6 +267,7 @@ function icon(name, className = '') {
     category: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     carrot: '<path d="M13 5c1-1 5 1 5 3 0 1-1 3-2 4L5 20c-1 1-2 0-1-1L13 5Z M14 4V1M17 4l3-3M19 6h3M10 10l3 2M7 14l3 2"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    sliders: '<path d="M4 7h16M4 17h16M8 4v6M16 14v6"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
     chevronLeft: '<path d="m15 5-7 7 7 7"/>',
@@ -408,14 +410,14 @@ function renderToday() {
     <div class="dashboard-tools"><button class="button-tertiary" data-action="edit-cycle">Бюджет и цикл</button><button class="button-tertiary" data-action="toggle-sound" aria-pressed="${data.settings.soundEnabled !== false}">Звук ${data.settings.soundEnabled !== false ? 'включён' : 'выключен'}</button></div>
     <p class="cycle-caption">${escapeHTML(shortDate(budget.start))} — ${escapeHTML(shortDate(addDays(budget.end, -1)))}${budget.carryIn ? ` · Перенос ${escapeHTML(money(budget.carryIn))}` : ''}</p>
     <section class="accounts-section"><div class="section-heading"><h2>Мои счета</h2><button class="button-tertiary" data-action="edit-balances">Остатки</button></div>
-      <div class="account-rail">${data.accounts.map((account) => `<button class="account-card tint-${account.colorToken} ${selectedAccount === account.id ? 'is-selected' : ''}" data-action="account-filter" data-id="${account.id}" aria-pressed="${selectedAccount === account.id}"><span class="account-icon">${icon(account.iconKey)}</span><span class="account-name">${escapeHTML(account.name)}</span><strong class="account-value" data-rolling-key="account:${account.id}">${escapeHTML(money(accountBalance(account.id)))}</strong></button>`).join('')}</div>
+      <div class="account-rail">${data.accounts.map((account) => `<button class="account-card tint-${account.colorToken} ${filters.accountId === account.id ? 'is-selected' : ''}" data-action="account-filter" data-id="${account.id}" aria-pressed="${filters.accountId === account.id}"><span class="account-icon">${icon(account.iconKey)}</span><span class="account-name">${escapeHTML(account.name)}</span><strong class="account-value" data-rolling-key="account:${account.id}">${escapeHTML(money(accountBalance(account.id)))}</strong></button>`).join('')}</div>
     </section>
     <section class="templates-section"><div class="section-heading"><h2>Одним касанием</h2><button class="button-tertiary" data-action="manage-templates">Настроить</button></div>
       ${renderTemplates(false)}</section>
     <button class="carrot-card" data-action="show-carrots"><span class="carrot-icon">${icon('carrot')}</span><span class="carrot-copy"><span class="carrot-title">${carrots ? 'Спокойный темп приносит плоды' : 'День за днём — с заботой о&nbsp;себе'}</span><span>${pending ? 'Сегодняшняя морковка созреет завтра' : 'Морковка за день в пределах лимита'}</span></span><strong class="carrot-count">${carrots}</strong></button>
     <section class="transactions-section"><div class="section-heading"><h2>Операции</h2><span class="section-meta"><span data-rolling-key="spent">${escapeHTML(money(budget.spent))}</span> за период</span></div>
-      <label class="search-field">${icon('search')}<input id="transaction-search" type="search" inputmode="search" placeholder="Заметка, тег или точная сумма" value="${escapeHTML(searchQuery)}" aria-label="Поиск операций" autocomplete="off"></label>
-      <div id="account-filter">${selectedAccount ? `<button class="filter-chip" data-action="clear-account-filter">${escapeHTML(data.accounts.find((account) => account.id === selectedAccount)?.name)} · Все счета</button>` : ''}</div>
+      <div class="search-controls"><label class="search-field">${icon('search')}<input id="transaction-search" type="search" inputmode="search" placeholder="Заметка, тег или сумма" value="${escapeHTML(filters.query)}" aria-label="Поиск операций" autocomplete="off"></label><button type="button" class="filter-open ${countRules(filters)?'is-active':''}" data-action="open-filters" aria-label="Фильтры и сортировка">${icon('sliders')}${countRules(filters)?`<span class="filter-count">${countRules(filters)}</span>`:''}</button></div>
+      ${renderFilterChips()}
       <div id="transaction-list">${renderTransactions()}</div>
     </section>
     ${data.settings.ozonCheckinEnabled && !checkedInOzon(today()) ? `<button class="ozon-capsule" data-action="ozon-checkin" aria-label="Забрать морковки в Ozon. Отметить выполненным за сегодня"><span class="ozon-check" aria-hidden="true"></span><span>Забрать морковки в Ozon</span>${icon('carrot')}</button>` : ''}
@@ -433,35 +435,51 @@ function renderTemplates(inSheet) {
   }).join('')}</div>`;
 }
 
+function renderFilterChips() {
+  const chips=[];
+  if(filters.accountId) chips.push(['accountId',data.accounts.find(a=>a.id===filters.accountId)?.name||'Счёт']);
+  if(filters.kind!=='all') chips.push(['kind',kindLabels[filters.kind]]);
+  if(filters.categoryId) chips.push(['categoryId',filters.categoryId==='uncategorized'?'Без категории':data.categories.find(c=>c.id===filters.categoryId)?.name||'Категория']);
+  if(filters.sort!=='date-desc') chips.push(['sort',sortLabels[filters.sort]]);
+  return `<div id="active-filters-bar" class="active-filters-bar" ${chips.length?'':'hidden'}>${chips.map(([key,label])=>`<button type="button" class="filter-chip" data-action="filter-remove" data-id="${key}" aria-label="Убрать фильтр: ${escapeHTML(label)}">${escapeHTML(label)} <span aria-hidden="true">×</span></button>`).join('')}${chips.length?'<button type="button" class="button-tertiary" data-action="reset-search">Сбросить</button>':''}</div>`;
+}
+
+function filterSheetContents() {
+  const chip=(field,value,label)=>`<button type="button" class="filter-choice ${filterDraft[field]===value?'is-selected':''}" aria-pressed="${filterDraft[field]===value}" data-action="filter-draft" data-field="${field}" data-id="${escapeHTML(value===null?'all-null':value)}">${escapeHTML(label)}</button>`;
+  const accounts=data.accounts.filter(a=>!a.archivedAt), categories=data.categories.filter(c=>!c.archivedAt&&(filterDraft.kind==='all'||c.kind===filterDraft.kind));
+  return `<div class="filter-sections"><section><h3>Сортировка</h3><div class="filter-grid">${Object.entries(sortLabels).map(([v,l])=>chip('sort',v,l)).join('')}</div></section><section><h3>Тип операции</h3><div class="filter-kinds">${Object.entries(kindLabels).map(([v,l])=>chip('kind',v,l)).join('')}</div></section><section><h3>Счёт</h3><div class="filter-choices">${chip('accountId',null,'Все счета')}${accounts.map(a=>chip('accountId',a.id,a.name)).join('')}</div></section><section><h3>Категория</h3>${filterDraft.kind==='transfer'?'<p class="filter-hint">У переводов нет категории</p>':`<div class="filter-choices">${chip('categoryId',null,'Все')}${chip('categoryId','uncategorized','Без категории')}${categories.map(c=>chip('categoryId',c.id,c.name)).join('')}</div>`}</section></div>`;
+}
+function refreshFilterSheet() {
+  const container=modalRoot.querySelector('#filter-content');if(!container)return;
+  container.innerHTML=filterSheetContents();
+  modalRoot.querySelector('#filter-apply').textContent=`Показать ${selectOperations(data,filterDraft).rows.length}`;
+}
+function openFilters() {
+  filterDraft={...filters};
+  openModal(`${sheetHeader('Фильтры и сортировка')}<div class="sheet-body filter-sheet-body" id="filter-content">${filterSheetContents()}</div><div class="sheet-actions filter-footer"><button type="button" class="button-secondary" data-action="filter-reset-draft">Сбросить</button><button type="button" class="button-primary" id="filter-apply" data-action="filter-apply">Показать ${selectOperations(data,filterDraft).rows.length}</button></div>`,'filters');
+}
+
 function renderTransactions() {
-  const query = searchQuery.trim().toLocaleLowerCase('ru-RU');
-  let exactAmount = null;
-  if (/^\d+(?:[.,]\d+)?$/.test(query)) {
-    try { exactAmount = evaluateExpression(query, data.settings.currency); } catch { exactAmount = null; }
-  }
-  const filtered = data.operations.filter((operation) => {
-    if (selectedAccount && operation.accountId !== selectedAccount && operation.toAccountId !== selectedAccount) return false;
-    if (!query) return true;
-    const category = data.categories.find((item) => item.id === operation.categoryId);
-    const searchable = [operation.note, operation.contextTag, category?.name, ...(operation.tags || [])].join(' ').toLocaleLowerCase('ru-RU');
-    return searchable.includes(query) || (exactAmount !== null && operation.amountMinor === exactAmount);
-  }).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  if (!filtered.length) return `<div class="empty-state"><span class="empty-icon">${icon(query || selectedAccount ? 'search' : 'receipt')}</span><h3>${query || selectedAccount ? 'Ничего не найдено' : 'Здесь начнётся ваша история'}</h3><p>${query || selectedAccount ? 'Попробуйте другую заметку, тег или сумму.' : 'Добавьте первый расход. Дальше будет проще замечать, куда уходят деньги.'}</p><button class="button-primary" data-action="${query || selectedAccount ? 'reset-search' : 'open-quick-add'}">${query || selectedAccount ? 'Сбросить поиск' : 'Записать расход'}</button></div>`;
+  const result = selectOperations(data, filters), filtered=result.rows;
+  const active = !!filters.query.trim() || countRules(filters)>0;
+  const summary = active ? `<p class="filter-summary">${result.realCount} записей · сумма <span class="private-money">${result.amount===null?'Слишком большая сумма':escapeHTML(money(result.amount))}</span></p>` : '';
+  if (!filtered.length) return summary + `<div class="empty-state"><span class="empty-icon">${icon(active ? 'search' : 'receipt')}</span><h3>${active ? 'По этим фильтрам операций нет' : 'Здесь начнётся ваша история'}</h3><button class="button-primary" data-action="${active ? 'reset-search' : 'open-quick-add'}">${active ? 'Сбросить фильтры' : 'Записать расход'}</button></div>`;
   const groups = new Map();
   for (const operation of filtered) {
-    if (!groups.has(operation.date)) groups.set(operation.date, []);
-    groups.get(operation.date).push(operation);
+    const groupKey = result.grouped ? operation.date : 'flat';
+    if (!groups.has(groupKey)) groups.set(groupKey, []);
+    groups.get(groupKey).push(operation);
   }
-  return [...groups].map(([date, operations]) => {
+  return summary + [...groups].map(([date, operations]) => {
     const spent = total(operations.filter((operation) => operation.kind === 'expense' && !operation.isTrial).map((operation) => operation.amountMinor));
-    const dayLabel = date === today() ? 'Сегодня' : new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(dateObject(date));
-    return `<div class="transaction-group"><div class="group-heading"><h3>${escapeHTML(dayLabel)}</h3><span>${escapeHTML(money(spent))}</span></div>${operations.map((operation) => {
+    const dayLabel = date === 'flat' ? '' : date === today() ? 'Сегодня' : new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(dateObject(date));
+    return `<div class="${result.grouped?'transaction-group':'transaction-list-flat'}">${result.grouped ? `<div class="group-heading"><h3>${escapeHTML(dayLabel)}</h3><span>${escapeHTML(money(spent))}</span></div>` : ''}${operations.map((operation) => {
       const category = data.categories.find((item) => item.id === operation.categoryId);
       const account = data.accounts.find((item) => item.id === operation.accountId);
       const transfer = operation.kind === 'transfer';
       const destination = data.accounts.find((item) => item.id === operation.toAccountId);
       const label = operation.note || (transfer ? 'Перевод' : category?.name || (operation.kind === 'income' ? 'Доход' : 'Без категории'));
-      return `<article class="transaction-row${operation.isTrial ? ' is-trial' : ''}" data-operation-id="${operation.id}"><span class="transaction-icon tint-${category?.colorToken || 'blue'}">${icon(transfer ? 'card' : operation.kind === 'income' ? 'income' : category?.iconKey || 'category')}</span><div class="transaction-body"><p class="transaction-title">${escapeHTML(label)}${transfer ? '<span class="transfer-badge" aria-label="Внутренний перевод">T</span>' : ''}${operation.isTrial ? '<span class="trial-badge">Пробная</span>' : ''}</p>${transfer ? '<span class="transaction-category">Внутренний перевод</span>' : `<button class="transaction-category" data-action="change-category" data-id="${operation.id}" aria-label="Изменить категорию: ${escapeHTML(category?.name || 'Без категории')}">${escapeHTML(category?.name || 'Без категории')}</button>`}<span class="transaction-meta">${escapeHTML(account?.name || 'Счёт')}${transfer ? ` → ${escapeHTML(destination?.name || 'Счёт')}` : operation.contextTag ? ` · ${escapeHTML(operation.contextTag)}` : ''}</span></div><div class="transaction-end"><strong class="transaction-amount${operation.kind === 'income' ? ' is-income' : ''}">${data.settings.privacyEnabled ? '••••' : transfer ? '' : operation.kind === 'income' ? '+' : '−'}${data.settings.privacyEnabled ? '' : escapeHTML(formatNumber(operation.amountMinor, data.settings.currency))}<small>${data.settings.privacyEnabled ? '<span class="sr-only">Сумма скрыта</span>' : escapeHTML(currencySymbol(data.settings.currency))}</small></strong><button class="row-menu icon-button" data-action="operation-menu" data-id="${operation.id}" aria-label="Действия с операцией ${escapeHTML(label)}">${icon('more')}</button></div></article>`;
+      return `<article class="transaction-row${operation.isTrial ? ' is-trial' : ''}" data-operation-id="${operation.id}"><span class="transaction-icon tint-${category?.colorToken || 'blue'}">${icon(transfer ? 'card' : operation.kind === 'income' ? 'income' : category?.iconKey || 'category')}</span><div class="transaction-body"><p class="transaction-title">${escapeHTML(label)}${transfer ? '<span class="transfer-badge" aria-label="Внутренний перевод">T</span>' : ''}${operation.isTrial ? '<span class="trial-badge">Пробная</span>' : ''}</p>${transfer ? '<span class="transaction-category">Внутренний перевод</span>' : `<button class="transaction-category" data-action="change-category" data-id="${operation.id}" aria-label="Изменить категорию: ${escapeHTML(category?.name || 'Без категории')}">${escapeHTML(category?.name || 'Без категории')}</button>`}<span class="transaction-meta">${!result.grouped ? escapeHTML(shortDate(operation.date))+' · ' : ''}${escapeHTML(account?.name || 'Счёт')}${transfer ? ` → ${escapeHTML(destination?.name || 'Счёт')}` : operation.contextTag ? ` · ${escapeHTML(operation.contextTag)}` : ''}</span></div><div class="transaction-end"><strong class="transaction-amount${operation.kind === 'income' ? ' is-income' : ''}">${data.settings.privacyEnabled ? '••••' : transfer ? '' : operation.kind === 'income' ? '+' : '−'}${data.settings.privacyEnabled ? '' : escapeHTML(formatNumber(operation.amountMinor, data.settings.currency))}<small>${data.settings.privacyEnabled ? '<span class="sr-only">Сумма скрыта</span>' : escapeHTML(currencySymbol(data.settings.currency))}</small></strong><button class="row-menu icon-button" data-action="operation-menu" data-id="${operation.id}" aria-label="Действия с операцией ${escapeHTML(label)}">${icon('more')}</button></div></article>`;
     }).join('')}</div>`;
   }).join('');
 }
@@ -498,8 +516,8 @@ function openQuickAdd({ operation = null, duplicate = false, trial = false } = {
     id: duplicate ? null : operation?.id || null, kind,
     currency: data.settings.currency, operationRevision: duplicate ? null : operation?.revision,
     expression: operation ? inputAmount(operation.amountMinor, data.settings.currency) : '',
-    accountId: operation?.accountId || selectedAccount || data.accounts[0].id,
-    toAccountId: operation?.toAccountId || data.accounts.find((account) => account.id !== (operation?.accountId || selectedAccount || data.accounts[0].id))?.id,
+    accountId: operation?.accountId || filters.accountId || data.accounts[0].id,
+    toAccountId: operation?.toAccountId || data.accounts.find((account) => account.id !== (operation?.accountId || filters.accountId || data.accounts[0].id))?.id,
     categoryId: operation?.categoryId || null, contextTag: operation?.contextTag || 'Нужное',
     note: operation?.note || '', date: duplicate ? today() : operation?.date || today(), isTrial: trial || (!duplicate && !!operation?.isTrial),
   };
@@ -784,6 +802,7 @@ function updateTransactionList() {
     viewDisposers = [];
     list.innerHTML = renderTransactions();
     bindViewMotion();
+    viewDisposers.push(bindChrome(view,sound));
   }
 }
 
@@ -799,7 +818,7 @@ const screens = createScreens({get:()=>data, commit:commitChange, render, money,
       if (mode === 'history') clearHistory(candidate, today());
       else { const fresh = createData(); for (const key of Object.keys(candidate)) delete candidate[key]; Object.assign(candidate, fresh); }
     }, { skipReconcile: true, fullReset: true });
-    if (mode === 'full') { onboardingStep = 1; selectedAccount = null; searchQuery = ''; location.hash = 'today'; }
+    if (mode === 'full') { onboardingStep = 1; filters = initialFilters(); location.hash = 'today'; }
   }
 });
 document.addEventListener('change',event=>{void screens.file(event.target);});
@@ -881,9 +900,14 @@ document.addEventListener('click', async (event) => {
         setTimeout(() => button.remove(), reducedMotion() ? 0 : 260);
       }
     } else if (action === 'edit-balances') openBalances();
-    else if (action === 'account-filter') { selectedAccount = selectedAccount === id ? null : id; render(); }
-    else if (action === 'clear-account-filter') { selectedAccount = null; render(); }
-    else if (action === 'reset-search') { selectedAccount = null; searchQuery = ''; render(); }
+    else if (action === 'account-filter') { filters.accountId = filters.accountId === id ? null : id; render(); }
+    else if (action === 'clear-account-filter') { filters.accountId = null; render(); }
+    else if (action === 'reset-search') { filters = initialFilters(); render(); }
+    else if (action === 'open-filters') openFilters();
+    else if (action === 'filter-draft') { filterDraft = updateFilters(filterDraft,{[button.dataset.field]:id === 'all-null' ? null : id},data.categories); refreshFilterSheet(); }
+    else if (action === 'filter-reset-draft') { filterDraft = {...initialFilters(),query:filters.query}; refreshFilterSheet(); }
+    else if (action === 'filter-apply') { filters = {...filterDraft}; closeModal(); render(); sound.play('success'); }
+    else if (action === 'filter-remove') { filters = updateFilters(filters,{[id]:id==='kind'?'all':id==='sort'?'date-desc':null},data.categories); render(); }
     else if (action === 'operation-menu') operationMenu(id);
     else if (action === 'change-category') categoryPicker(id);
     else if (action === 'set-operation-category') {
@@ -1006,7 +1030,7 @@ document.addEventListener('submit', async (event) => {
 
 document.addEventListener('input', (event) => {
   if (event.target.id === 'onboarding-budget') { hideError('onboarding-error'); event.target.removeAttribute('aria-invalid'); }
-  if (event.target.id === 'transaction-search') { searchQuery = event.target.value; updateTransactionList(); }
+  if (event.target.id === 'transaction-search') { filters.query = event.target.value; updateTransactionList(); }
   else if (event.target.id === 'entry-note' && draft) draft.note = event.target.value;
   else if (event.target.closest('#cycle-form')) updateCyclePreview();
 });
