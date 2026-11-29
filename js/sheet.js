@@ -1,4 +1,5 @@
 import { bindSheetDrag } from './motion.js';
+import { bindPills } from './micro.js';
 
 const activeSheets = new WeakMap();
 const focusableSelector = [
@@ -88,6 +89,13 @@ export function openSheet({
 
   backdrop.append(panel);
   root.replaceChildren(backdrop);
+  const disposePills = bindPills(panel);
+  const appView = document.querySelector('#app-view');
+  function depth(offset = 0, direct = false) {
+    if (!appView) return;
+    appView.classList.toggle('sheet-depth-direct',direct);
+    appView.style.setProperty('--sheet-scale',String(reducedMotion.matches ? 1 : .94 + .06*Math.min(1,Math.max(0,offset)/Math.max(1,panel.clientHeight))));
+  }
 
   const backgroundState = backgroundElements(root).map((element) => ({
     element,
@@ -123,6 +131,8 @@ export function openSheet({
     cancelAnimationFrame(openFrame);
     clearTimeout(closeTimer);
     disposeDrag();
+    disposePills();
+    if (appView) { appView.classList.remove('sheet-depth','sheet-depth-direct'); appView.style.removeProperty('--sheet-scale'); }
     document.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('focusin', onFocusIn, true);
     backdrop.removeEventListener('click', onClick);
@@ -156,6 +166,8 @@ export function openSheet({
     closeReason = reason;
     cancelAnimationFrame(openFrame);
     disposeDrag();
+    appView?.classList.remove('sheet-depth','sheet-depth-direct');
+    appView?.style.removeProperty('--sheet-scale');
     backdrop.classList.remove('is-open');
     if (reducedMotion.matches) {
       finish(true);
@@ -229,6 +241,7 @@ export function openSheet({
 
   function onMotionChange(event) {
     if (event.matches && closing) finish(true);
+    else depth();
   }
 
   document.addEventListener('keydown', onKeyDown, true);
@@ -243,6 +256,7 @@ export function openSheet({
     panel,
     onDismiss: () => requestClose('gesture'),
     isClosing: () => closing || finished,
+    onOffset: depth,
   });
   document.body.style.overflow = 'hidden';
 
@@ -253,7 +267,7 @@ export function openSheet({
   }
   backdrop.getBoundingClientRect();
   openFrame = requestAnimationFrame(() => {
-    if (!finished && !closing) backdrop.classList.add('is-open');
+    if (!finished && !closing) { backdrop.classList.add('is-open'); appView?.classList.add('sheet-depth'); depth(); }
   });
 
   return controller;

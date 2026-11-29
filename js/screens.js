@@ -32,7 +32,8 @@ export function createScreens(ctx) {
    let cursor=0;
    const segments=hidden?'':a.categories.map(([id,sum],i)=>{
      const length=a.total?sum/a.total*251.327:0;
-     const segment=`<circle cx="50" cy="50" r="40" fill="none" stroke="${palette[i%palette.length]}" stroke-width="10" stroke-dasharray="${length} 251.327" stroke-dashoffset="${-cursor}"/>`;
+     const name=d.categories.find(c=>c.id===id)?.name||'Без категории';
+     const segment=`<circle data-sector="${i}" data-start="${cursor/251.327}" data-end="${(cursor+length)/251.327}" data-label="${esc(name)}" data-amount="${esc(money(sum))}" cx="50" cy="50" r="40" fill="none" stroke="${palette[i%palette.length]}" stroke-width="10" stroke-dasharray="${length} 251.327" stroke-dashoffset="${-cursor}"/>`;
      cursor+=length;
      return segment;
    }).join('');

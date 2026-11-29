@@ -1,4 +1,5 @@
 import { createScreens } from './screens.js';
+import { bindChrome, installPressFeedback, fitAmount, animate, captureRows, settleRows, carrotFlash } from './micro.js';
 import { clearHistory, applyCurrentBudget, validateEntryDate, refreshCarrot } from './ledger-actions.js';
 import { currencyDigits, currencySymbol, evaluateExpression, formatMoney, formatNumber, inputAmount } from './money.js';
 import { openStorage } from './storage.js';
@@ -8,7 +9,7 @@ import { reconcileRecurringOccurrences } from './recurrence.js';
 import { openSheet } from './sheet.js';
 import { initPWA } from './pwa.js';
 import { SoundEngine } from './sound.js';
-import { bindSwipeRow, animateRollingNumber, animateProgressRing, pulseCarrot, reducedMotion } from './motion.js';
+import { bindSwipeRow, animateRollingNumber, pulseCarrot, reducedMotion } from './motion.js';
 
 const app = document.querySelector('#app');
 const view = document.querySelector('#app-view');
@@ -30,7 +31,6 @@ const sound = new SoundEngine({ enabled: false });
 let viewDisposers = [];
 const rollingValues = new Map();
 let renderedCarrotCount = 0;
-let previousRingOffset;
 let sheetController = null;
 let sheetKind = null;
 let draft = null;
@@ -300,17 +300,14 @@ function render() {
   else if (activeTab() === 'today') { renderToday(); bindViewMotion(); }
   else { view.innerHTML = `<section class="screen final-screen">${screens[activeTab()]()}</section>`; }
   view.classList.toggle('amounts-hidden', !!data.settings.privacyEnabled);
+  if (data.settings.onboardingComplete) viewDisposers.push(bindChrome(view,sound));
 }
 
 function bindViewMotion() {
   const ring = view.querySelector('.ring-progress');
   if (ring) {
-    const offset = Number(ring.getAttribute('stroke-dashoffset'));
-    const dispose = animateProgressRing(ring, {
-      previousOffset: data.settings.privacyEnabled ? offset : previousRingOffset, offset, duration: 320,
-    });
-    if (typeof dispose === 'function') viewDisposers.push(dispose);
-    previousRingOffset = data.settings.privacyEnabled ? undefined : offset;
+    const animation = animate(ring,[{opacity:.45},{opacity:1}],220);
+    if (animation) viewDisposers.push(()=>animation.cancel());
   }
   for (const element of view.querySelectorAll('[data-rolling-key]')) {
     const key = element.dataset.rollingKey;
@@ -546,6 +543,7 @@ function updateAmount() {
     value.textContent = `— ${currencySymbol(data.settings.currency)}`;
   }
   expression.hidden = !showExpression;
+  fitAmount(value);
   modalRoot.querySelector('[data-action="clear-amount"]').hidden = !showExpression;
   const save = modalRoot.querySelector('#entry-save');
   save.textContent = draft.isTrial ? 'Сохранить пробную' : draft.id ? 'Сохранить изменения' : draft.kind === 'transfer' ? 'Перевести' : draft.kind === 'income' ? 'Записать доход' : 'Записать расход';
@@ -578,7 +576,7 @@ async function saveEntry() {
   try {
     if (entry.currency && entry.currency !== data.settings.currency) throw new Error('Валюта учёта изменилась. Откройте запись заново.');
     const amountMinor = evaluateExpression(entry.expression, data.settings.currency);
-    if (amountMinor < 0) throw new Error('Для расхода и дохода нужна сумма от нуля');
+    if (amountMinor <= 0) throw new Error('Введите сумму больше нуля');
     if (entry.kind === 'transfer' && amountMinor === 0) throw new Error('Перевод должен быть больше нуля');
     if (entry.kind === 'transfer' && entry.accountId === entry.toAccountId) throw new Error('Выберите разные счета');
     if (entry.kind === 'transfer' && !data.accounts.some((account) => account.id === entry.toAccountId)) throw new Error('Выберите счёт зачисления');
@@ -622,6 +620,8 @@ async function saveEntry() {
     });
     if (!operation.isTrial) pwa?.showInstallHint();
   } catch (error) {
+    sound.play('warning');
+    animate(document.getElementById('entry-value'),[{transform:'translateX(0)'},{transform:'translateX(-7px)'},{transform:'translateX(6px)'},{transform:'translateX(-3px)'},{transform:'translateX(0)'}],280);
     if (document.getElementById('entry-error')) showError('entry-error', error.message);
     else showToast(error.message);
   } finally {
@@ -703,7 +703,8 @@ async function deleteOperation(id) {
     setOccurrencePayment(candidate, operation, false);
     candidate.operations = candidate.operations.filter((item) => item.id !== id);
   });
-  closeModal(); render(); sound.play('delete');
+  const previousRows = captureRows(view);
+  closeModal(); render(); settleRows(view,previousRows); sound.play('delete');
   showToast('Запись удалена', async () => {
     await commitChange((candidate) => {
       if (!candidate.operations.some((item) => item.id === operation.id)) candidate.operations.push(operation);
@@ -873,6 +874,7 @@ document.addEventListener('click', async (event) => {
       const date = today();
       if (!checkedInOzon(date)) {
         await commitChange((candidate) => { if (!checkedInOzon(date, candidate)) candidate.ozonCheckins.push(date); });
+        carrotFlash(button);
         button.classList.add('is-completed'); button.disabled = true;
         sound.play('success'); showToast('Ozon: отметка за сегодня сохранена');
         setTimeout(() => button.remove(), reducedMotion() ? 0 : 260);
@@ -1164,5 +1166,6 @@ function startPWA() {
   });
 }
 
+installPressFeedback();
 void bootstrap();
 

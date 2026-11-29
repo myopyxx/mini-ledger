@@ -118,7 +118,7 @@ function translationY(element) {
 }
 
 /** Bind direct tracking to a sheet handle/header while leaving its content scrollable. */
-export function bindSheetDrag({ panel, onDismiss, isClosing = () => false }) {
+export function bindSheetDrag({ panel, onDismiss, isClosing = () => false, onOffset = () => {} }) {
   if (!panel || typeof onDismiss !== 'function') throw new TypeError('A sheet and dismiss callback are required.');
   const original = { transform: panel.style.transform, transition: panel.style.transition, willChange: panel.style.willChange };
   let gesture = null;
@@ -132,11 +132,12 @@ export function bindSheetDrag({ panel, onDismiss, isClosing = () => false }) {
     panel.style.transform = original.transform;
     panel.style.transition = original.transition;
     panel.style.willChange = original.willChange;
+    onOffset(0, false);
   }
 
   function draw() {
     frame = 0;
-    if (!disposed) panel.style.transform = `translateY(${offset}px)`;
+    if (!disposed) { panel.style.transform = `translateY(${offset}px)`; onOffset(offset, true); }
   }
 
   function queueDraw() {
@@ -155,7 +156,7 @@ export function bindSheetDrag({ panel, onDismiss, isClosing = () => false }) {
     frame = 0;
     cancelSpring?.();
     cancelSpring = springTo({ from: offset, to: 0, velocity: velocity * 1000,
-      update(value) { offset = value; panel.style.transform = `translateY(${value}px)`; },
+      update(value) { offset = value; panel.style.transform = `translateY(${value}px)`; onOffset(value, true); },
       complete() { cancelSpring = null; if (!disposed) restore(); },
     });
   }
