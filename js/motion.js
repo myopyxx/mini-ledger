@@ -301,6 +301,7 @@ export function bindSwipeRow(row, { onDelete, onDuplicate, onLongPress, onOpenAc
   function draw() {
     frame = 0;
     row.style.transform = `translateX(${offset}px)`;
+    actionLayer.classList.toggle('is-revealed', Math.abs(offset) > 4);
   }
 
   function release() {
@@ -318,7 +319,7 @@ export function bindSwipeRow(row, { onDelete, onDuplicate, onLongPress, onOpenAc
     row.style.transition = 'none';
     row.style.willChange = 'transform';
     cancelSpring = springTo({ from: offset, to, velocity: velocity * 1000,
-      update(value) { offset = value; row.style.transform = `translateX(${value}px)`; },
+      update(value) { offset = value; row.style.transform = `translateX(${value}px)`; actionLayer.classList.toggle('is-revealed', Math.abs(value) > 4); },
       complete() {
         cancelSpring = null;
         if (!disposed) { row.style.transition = original.transition; row.style.willChange = original.willChange; }

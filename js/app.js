@@ -361,13 +361,13 @@ function renderOnboarding() {
         <p class="error-message" id="onboarding-error" role="alert" hidden></p>
         <button class="button-primary" type="submit">Продолжить</button>
       </form>
-      <p class="privacy-note">${icon('lock')} Без регистрации и подключения банков</p>
+      <p class="privacy-note">${icon('lock')} Данные хранятся только на этом устройстве.</p>
       <p class="session-note">${escapeHTML(storageLabel())}</p>
     </div></section>`;
   } else {
     view.innerHTML = `<section class="screen onboarding-screen"><div class="onboarding-panel">
       <div class="brand-mark">${icon('receipt')}</div><div class="step-dots" aria-label="Шаг 2 из 2"><i></i><i class="is-active"></i></div>
-      <h1 class="onboarding-title">Начнём<br>с маленького.</h1>
+      <h1 class="onboarding-title">Начнём<br>с&nbsp;маленького.</h1>
       <p class="onboarding-copy">Попробуйте записать первую трату. Всё получится без клавиатуры.</p>
       <div class="onboarding-preview"><span>Ваш бюджет на месяц</span><strong>${escapeHTML(formatMoney(data.baseBudgetMinor, data.settings.currency))}</strong></div>
       <p class="field-hint">Пробная запись будет помечена отдельно. Она не изменит баланс, бюджет и морковки.</p>
@@ -471,6 +471,7 @@ function renderInstallHint() {
 }
 
 function openModal(content, kind, opener = document.activeElement) {
+  clearTimeout(toastTimer); toastRoot.textContent = ''; undoAction = null;
   if (sheetController) sheetController.dispose();
   sheetKind = kind;
   sheetController = openSheet({ root: modalRoot, content, opener,
@@ -1004,6 +1005,7 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
+  if (event.target.id === 'onboarding-budget') { hideError('onboarding-error'); event.target.removeAttribute('aria-invalid'); }
   if (event.target.id === 'transaction-search') { searchQuery = event.target.value; updateTransactionList(); }
   else if (event.target.id === 'entry-note' && draft) draft.note = event.target.value;
   else if (event.target.closest('#cycle-form')) updateCyclePreview();

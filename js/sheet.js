@@ -95,6 +95,8 @@ export function openSheet({
       wrapper.append(...actions);
     }
   }
+  const form = panel.querySelector(':scope > .sheet-form');
+  if (form) { const body = document.createElement('div'); body.className = 'sheet-body'; form.before(body); body.append(form); }
   if (!panel.querySelector('#sheet-title')) {
     throw new TypeError('Sheet content must include a heading with id="sheet-title".');
   }

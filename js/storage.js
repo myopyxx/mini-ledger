@@ -403,7 +403,7 @@ function parseEnvelope(raw) {
   return { ...value, data };
 }
 
-function hasMoney(data) {
+export function hasMoney(data) {
   return data && (data.operations.length > 0 || data.goalEntries.length > 0
     || data.goals.some((goal) => goal.initialSavedMinor > 0)
     || data.accounts.some((account) => account.openingBalanceMinor !== 0));
