@@ -1,5 +1,6 @@
 import { tileMode, tileCount, recentPrices, configureTiles, addNotesTiles } from './quick-tiles.js';
 import { parseNotes } from './notes-import.js';
+import { parseBankScreenshotText } from './ozon-ocr.js';
 import { initialFilters, updateFilters, countRules, selectOperations, sortLabels, kindLabels } from './filters.js';
 import { createScreens } from './screens.js';
 import { bindChrome, installPressFeedback, fitAmount, animate, captureRows, settleRows, carrotFlash } from './micro.js';
@@ -537,6 +538,20 @@ function openQuickAdd({ operation = null, duplicate = false, trial = false } = {
   updateAmount();
 }
 
+function applyReceiptText(text) {
+  if(data.settings.currency!=='RUB') { showToast('Чек в рублях: выберите RUB в настройках'); return false; }
+  const parsed=parseBankScreenshotText(text,{accounts:data.accounts,categories:data.categories,nowDate:today()});
+  if(!parsed)return false;
+  if(!draft)openQuickAdd();
+  Object.assign(draft,{kind:parsed.kind,expression:inputAmount(parsed.amountMinor,'RUB'),accountId:parsed.accountId||draft.accountId,categoryId:parsed.categoryId,date:parsed.date,note:parsed.note,templateId:null,replaceAmount:true});
+  if(draft.toAccountId===draft.accountId)draft.toAccountId=data.accounts.find(a=>a.id!==draft.accountId)?.id;
+  openModal(renderQuickAdd(),'quick'); updateAmount(); sound.play('select');
+  showToast(parsed.kind==='transfer'?'Чек распознан, проверьте сумму и счёт получателя':'Чек распознан, проверьте сумму');
+  return true;
+}
+function manualReceipt() {
+  openModal(`${sheetHeader('Из чека')}<div class="sheet-form"><p>Скопируйте распознанный текст со скриншота. Всё обрабатывается на устройстве.</p><textarea id="receipt-text" class="text-input" rows="6" placeholder="Вставьте текст чека" aria-label="Текст чека"></textarea><p id="receipt-error" class="error-message" hidden role="alert"></p><button type="button" class="button-primary" data-action="parse-receipt">Разобрать</button></div>`,'receipt');
+}
 function renderQuickAdd() {
   const keys = [['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/'], ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*'], ['1', '1'], ['2', '2'], ['3', '3'], ['−', '-'], [',', '.'], ['0', '0'], ['⌫', 'backspace'], ['+', '+']];
   return `${sheetHeader(draft.id ? 'Изменить запись' : draft.isTrial ? 'Пробная запись' : 'Новая запись')}
@@ -544,7 +559,7 @@ function renderQuickAdd() {
     <div class="amount-display"><p class="amount-expression" id="entry-expression" hidden>0</p><p class="amount-value" id="entry-value" aria-live="off">0 <span>${escapeHTML(currencySymbol(data.settings.currency))}</span></p><button class="button-tertiary" data-action="clear-amount" hidden>Очистить</button></div>
     <div class="entry-selectors"><label class="select-field"><span id="entry-account-label">${draft.kind === 'transfer' ? 'Со счёта' : 'Счёт'}</span><select id="entry-account" aria-label="Счёт списания">${accountOptions(draft.accountId)}</select></label><label class="select-field" id="entry-category-field" ${draft.kind === 'transfer' ? 'hidden' : ''}><span>Категория</span><select id="entry-category" aria-label="Категория">${categoryOptions(draft.kind, draft.categoryId)}</select></label><label class="select-field" id="entry-transfer-field" ${draft.kind === 'transfer' ? '' : 'hidden'}><span>На счёт</span><select id="entry-destination" aria-label="Счёт зачисления">${accountOptions(draft.toAccountId)}</select></label></div>
     <div class="entry-date"><button type="button" data-action="entry-date" data-id="today">Сегодня</button><button type="button" data-action="entry-date" data-id="yesterday">Вчера</button><label><span class="sr-only">Дата операции</span><input id="entry-date" type="date" max="${today()}" value="${escapeHTML(draft.date)}"></label></div>
-    <div class="entry-meta"><button type="button" class="entry-context" id="entry-contexts" data-action="cycle-context" aria-label="Контекст: ${escapeHTML(draft.contextTag || 'Нужное')}. Изменить" ${draft.kind === 'transfer' ? 'hidden' : ''}>${escapeHTML(draft.contextTag || 'Нужное')}</button><button type="button" class="entry-note-toggle" data-action="toggle-entry-note" aria-expanded="${!!draft.note}" aria-controls="entry-note-field">${draft.note ? 'Заметка' : '+ Заметка'}</button></div>
+    <div class="entry-meta"><button type="button" class="entry-context" id="entry-contexts" data-action="cycle-context" aria-label="Контекст: ${escapeHTML(draft.contextTag || 'Нужное')}. Изменить" ${draft.kind === 'transfer' ? 'hidden' : ''}>${escapeHTML(draft.contextTag || 'Нужное')}</button><button type="button" class="entry-note-toggle" data-action="read-receipt">Из чека</button><button type="button" class="entry-note-toggle" data-action="toggle-entry-note" aria-expanded="${!!draft.note}" aria-controls="entry-note-field">${draft.note ? 'Заметка' : '+ Заметка'}</button></div>
     <label class="entry-note" id="entry-note-field" ${draft.note ? '' : 'hidden'}><span class="sr-only">Заметка</span><input class="text-input" id="entry-note" type="text" maxlength="140" placeholder="Заметка, если хочется" value="${escapeHTML(draft.note)}" autocomplete="off"></label>
     <p class="error-message" id="entry-error" role="alert" hidden></p>${draft.isTrial ? '<p class="field-hint trial-note">Пробная: не влияет на деньги и морковки.</p>' : ''}
     <label class="large-toggle"><input type="checkbox" id="entry-large" ${draft.excludeFromDailyLimit?'checked':''}> Разовая крупная · вне дневного лимита</label>
@@ -883,6 +898,8 @@ document.addEventListener('click', async (event) => {
       if (enabled) sound.play('select');
     } else if (action === 'entry-date' && draft) { draft.date = id === 'yesterday' ? addDays(today(), -1) : today(); document.getElementById('entry-date').value = draft.date; }
     else if (action === 'calculator-key') calculatorKey(button.dataset.key);
+    else if (action === 'read-receipt') { let text=''; try { text=await navigator.clipboard?.readText(); } catch {} if(!applyReceiptText(text||''))manualReceipt(); }
+    else if (action === 'parse-receipt') { if(!applyReceiptText(document.getElementById('receipt-text').value))showError('receipt-error','Сумма не найдена. Вставьте текст операции с суммой в рублях.'); }
     else if (action === 'clear-amount' && draft) { draft.expression = ''; updateAmount(); }
     else if (action === 'entry-kind' && draft) {
       draft.kind = button.dataset.kind; draft.categoryId = null;
@@ -1185,7 +1202,10 @@ async function bootstrap() {
     render();
     startPWA();
     const query = new URLSearchParams(location.search);
-    if (query.get('quick') === '1' && data.settings.onboardingComplete) {
+    if(query.has('ocr') && data.settings.onboardingComplete) {
+      const text=query.get('ocr'); history.replaceState(history.state,'',location.pathname+location.hash);
+      if(!applyReceiptText(text)) { manualReceipt(); document.getElementById('receipt-text').value=(text||'').slice(0,100000); }
+    } else if (query.get('quick') === '1' && data.settings.onboardingComplete) {
       const value = query.get('amount'), note = query.get('note');
       openQuickAdd();
       if (value && value.length <= 96) { try { if (evaluateExpression(value, data.settings.currency) >= 0) draft.expression = value; } catch { } }
