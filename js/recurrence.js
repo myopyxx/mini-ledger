@@ -45,3 +45,13 @@ export function reconcileRecurringOccurrences(data,today) {
 export function forecastRecurring(rule,today) {
   return occurrences(rule,today,addDays(today,370))[0] || null;
 }
+
+export function removeRecurringRule(data, id, now = new Date().toISOString()) {
+  const rule = data.recurringRules.find(item => item.id === id);
+  if (!rule) throw new Error('Платёж уже удалён');
+  data.recurringOccurrences = data.recurringOccurrences.filter(item => item.ruleId !== id || item.status !== 'reserved');
+  if (data.recurringOccurrences.some(item => item.ruleId === id)) {
+    rule.archivedAt = now;
+    rule.active = false;
+  } else data.recurringRules = data.recurringRules.filter(item => item.id !== id);
+}

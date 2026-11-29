@@ -19,6 +19,6 @@ export function importJSON(text) {
 export function exportCSV(data) {
  const cell=value=>{let s=String(value??''); if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
  const lines=[['Дата','Тип','Сумма','Валюта','Счёт','Куда','Категория','Контекст','Заметка','Пробная']];
- for(const o of data.operations) lines.push([o.date,o.kind==='transfer'?'T':o.kind,o.amountMinor/(10**data.settings.currencyDigits),data.settings.currency,data.accounts.find(a=>a.id===o.accountId)?.name,data.accounts.find(a=>a.id===o.toAccountId)?.name,data.categories.find(c=>c.id===o.categoryId)?.name,o.contextTag,o.note,o.isTrial?'Да':'Нет']);
+ for(const o of data.operations) lines.push([o.date,o.kind==='transfer'?'T':o.kind,(o.amountMinor/(10**data.settings.currencyDigits)).toFixed(data.settings.currencyDigits).replace('.',','),data.settings.currency,data.accounts.find(a=>a.id===o.accountId)?.name,data.accounts.find(a=>a.id===o.toAccountId)?.name,data.categories.find(c=>c.id===o.categoryId)?.name,o.contextTag,o.note,o.isTrial?'Да':'Нет']);
  return '\uFEFF'+lines.map(r=>r.map(cell).join(';')).join('\r\n');
 }

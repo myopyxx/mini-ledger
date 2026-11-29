@@ -272,7 +272,7 @@ function icon(name, className = '') {
     income: '<path d="M12 3v14m-5-5 5 5 5-5M4 19v3h16v-3"/>',
     gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3Zm0 0h4a3 3 0 1 0-3-3l-1 3Z"/>',
     category: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
-    carrot: '<path d="M17 7 5 20c-1 1-2 0-1-1L13 5M13 5c1-1 5 1 5 3s-1 3-2 4M14 4V1M17 4l3-3M19 6h3M10 10l3 2M7 14l3 2"/>',
+    carrot: '<path d="M13 5c1-1 5 1 5 3 0 1-1 3-2 4L5 20c-1 1-2 0-1-1L13 5Z M14 4V1M17 4l3-3M19 6h3M10 10l3 2M7 14l3 2"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
@@ -787,7 +787,7 @@ function updateTransactionList() {
 function activeTab() { const tab = location.hash.slice(1); return ['today','analytics','plan','settings'].includes(tab) ? tab : 'today'; }
 const screens = createScreens({get:()=>data, commit:commitChange, render, money, esc:escapeHTML,
   stamp, today, budget:metrics, cycle:cycleForDate, modal:openModal, close:closeModal,
-  toast:showToast, amount:value=>evaluateExpression(value,data.settings.currency),
+  toast:showToast, editTemplate, budgetAt:date=>calculateBudget(data,date), amount:value=>evaluateExpression(value,data.settings.currency),
   input:value=>inputAmount(value,data.settings.currency), header:sheetHeader,
   storageLabel, success:()=>sound.play('success'),
   buttonCycle:()=>'<button class="button-secondary" data-action="edit-cycle">Бюджет и цикл</button>',
@@ -979,6 +979,11 @@ document.addEventListener('submit', async (event) => {
         const next = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({});
         Object.assign(next, policy, { baseBudgetMinor });
         candidate.cyclePolicies = candidate.cyclePolicies.filter((item) => item.effectiveFrom < policy.effectiveFrom);
+        const previousPolicy = calculateBudget(candidate, today()).policy;
+        const sourceLimits = candidate.categoryBudgets.filter(limit => limit.policyId === previousPolicy.id);
+        const retainedPolicyIds = new Set([...candidate.cyclePolicies.map(item => item.id), next.id]);
+        candidate.categoryBudgets = candidate.categoryBudgets.filter(limit => retainedPolicyIds.has(limit.policyId));
+        if (!existing) for (const limit of sourceLimits) candidate.categoryBudgets.push(stamp({policyId:next.id, categoryId:limit.categoryId, limitMinor:limit.limitMinor}));
         candidate.cyclePolicies.push(next);
       });
       closeModal(); render(); sound.play('success'); showToast(`Новый план начнётся ${shortDate(policy.effectiveFrom)}`);
@@ -1025,8 +1030,7 @@ document.addEventListener('dblclick', async (event) => {
 });
 
 document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => {
-  location.hash = button.dataset.tab;
-  render();
+  if (activeTab() !== button.dataset.tab) { sound.play('select'); location.hash = button.dataset.tab; }
   view.scrollTo({top:0});
 }));
 window.addEventListener('hashchange', () => render());
