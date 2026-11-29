@@ -1,4 +1,4 @@
-import { tileMode, tileCount, recentPrices, configureTiles } from './quick-tiles.js';
+import { tileMode, tileCount, recentPrices, configureTiles, hasOldTilePreset } from './quick-tiles.js';
 import { parseNotes } from './notes-import.js';
 import { initialFilters, updateFilters, countRules, selectOperations, sortLabels, kindLabels } from './filters.js';
 import { createScreens } from './screens.js';
@@ -39,6 +39,7 @@ let sheetKind = null;
 let draft = null;
 let filters = initialFilters();
 let filterDraft = null;
+let showAllTemplates = false;
 let onboardingStep = data.settings.budgetConfigured ? 2 : 1;
 let toastTimer = null;
 let undoAction = null;
@@ -436,7 +437,7 @@ function renderToday() {
 function renderTemplates(inSheet) {
   const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
   if (!templates.length) return `<button class="template-chip template-create" data-action="create-template">${icon('plus')} Создать шаблон</button>`;
-  return `<div class="quick-grid">${templates.slice(0,6).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>`;
+  return `<div class="quick-grid">${(showAllTemplates?templates:templates.slice(0,6)).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>${templates.length>6?`<button type="button" class="button-tertiary quick-more" data-action="toggle-templates" aria-expanded="${showAllTemplates}">${showAllTemplates?'Свернуть':`Показать все ${templates.length}`}</button>`:''}`;
 }
 
 function renderFilterChips() {
@@ -758,7 +759,7 @@ function categoryPicker(id) {
 
 function manageTemplates() {
   const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
-  openModal(`${sheetHeader('Быстрые шаблоны')}<div class="sheet-form"><p class="sheet-intro">Один тап — одна запись. Расставьте привычные траты в удобном порядке.</p><div class="template-manager">${templates.map((template, index) => `<div class="template-editor-row"><button class="template-edit-button" data-action="edit-template" data-id="${template.id}"><strong>${escapeHTML(template.name)}</strong><span>${escapeHTML(money(template.amountMinor))}</span></button><div class="template-order"><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="-1" aria-label="Переместить ${escapeHTML(template.name)} выше" ${index === 0 ? 'disabled' : ''}>↑</button><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="1" aria-label="Переместить ${escapeHTML(template.name)} ниже" ${index === templates.length - 1 ? 'disabled' : ''}>↓</button></div></div>`).join('')}</div><button type="button" class="button-secondary" data-action="configure-tiles">Настроить ежедневную шестёрку (заменит шаблоны)</button><button class="button-primary" data-action="create-template">${icon('plus')} Новый шаблон</button></div>`, 'templates');
+  openModal(`${sheetHeader('Быстрые шаблоны')}<div class="sheet-form"><p class="sheet-intro">Частые траты сохраняются сразу, для остальных откроется сумма. Порядок можно менять.</p><div class="template-manager">${templates.map((template, index) => `<div class="template-editor-row"><button class="template-edit-button" data-action="edit-template" data-id="${template.id}"><strong>${escapeHTML(template.name)}</strong><span>${template.amountMinor?escapeHTML(money(template.amountMinor)):'Указать сумму'}</span></button><div class="template-order"><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="-1" aria-label="Переместить ${escapeHTML(template.name)} выше" ${index === 0 ? 'disabled' : ''}>↑</button><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="1" aria-label="Переместить ${escapeHTML(template.name)} ниже" ${index === templates.length - 1 ? 'disabled' : ''}>↓</button></div></div>`).join('')}</div><button type="button" class="button-secondary" data-action="configure-tiles">Восстановить набор из Заметок</button><button class="button-primary" data-action="create-template">${icon('plus')} Новый шаблон</button></div>`, 'templates');
 }
 
 function editTemplate(id = null) {
@@ -895,6 +896,7 @@ document.addEventListener('click', async (event) => {
     else if (action === 'recent-price'&&draft) {draft.expression=inputAmount(Number(id),data.settings.currency);await saveEntry();}
     else if (action === 'add-to-operation') {const operation=data.operations.find(o=>o.id===id);if(operation){openQuickAdd({operation});draft.expression=inputAmount(operation.amountMinor,data.settings.currency)+'+';updateAmount();}}
     else if (action === 'configure-tiles') {await commitChange(c=>configureTiles(c,stamp));render();closeModal();}
+    else if (action === 'toggle-templates') {showAllTemplates=!showAllTemplates;render();}
 
     else if (action === 'show-breakdown') showBreakdown();
     else if (action === 'edit-cycle') openCycleSettings();
@@ -1127,9 +1129,10 @@ async function bootstrap() {
     storage = await openStorage();
     const restored = await storage.load();
     data = restored.data || createData(); dataRevision = restored.revision || 0;
+    const original = JSON.stringify(data);
+    if (restored.data && hasOldTilePreset(data) && !restored.status?.readOnly) configureTiles(data,stamp);
     const earnedBefore = data.carrotDays.filter((record) => record.status === 'earned').length;
     storageStatus = restored.status || storage.getStatus();
-    const original = JSON.stringify(data);
     normalizeData(data);
     if (!storageStatus.readOnly) { reconcileRecurringOccurrences(data, today()); settleCarrots(data); }
     validateOperationTotals(data.operations, data);
