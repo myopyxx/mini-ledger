@@ -169,6 +169,7 @@ export function normalizeSnapshot(input) {
     assert(validDate(account.openingDate), 'Неверная начальная дата счёта.');
   }
   for (const operation of data.operations) {
+    assert(operation.excludeFromDailyLimit===undefined || typeof operation.excludeFromDailyLimit==='boolean', 'Неверный флаг дневного лимита.');
     assert(['expense', 'income', 'transfer'].includes(operation.kind), 'Неверный тип операции.');
     assert(Number.isSafeInteger(operation.amountMinor) && operation.amountMinor >= 0, 'Неверная сумма операции.');
     assert(validDate(operation.date), 'Операции нужна корректная дата.');
@@ -194,6 +195,8 @@ export function normalizeSnapshot(input) {
     if (operation.cycleId) requireReference(operation.cycleId, ids.get('cycles'), 'Цикл операции');
   }
   for (const template of data.templates) {
+    assert(template.mode===undefined || ['instant','ask-amount'].includes(template.mode), 'Неверный режим шаблона.');
+    assert(template.recentAmounts===undefined || (Array.isArray(template.recentAmounts)&&template.recentAmounts.length<=4&&template.recentAmounts.every(v=>Number.isSafeInteger(v)&&v>0)), 'Неверные последние цены.');
     assert(['expense', 'income', 'transfer'].includes(template.kind), 'Неверный тип шаблона.');
     requireReference(template.accountId, accountIds, 'Счёт шаблона');
     requireReference(template.categoryId, categoryIds, 'Категория шаблона', true);

@@ -27,12 +27,13 @@ function details(data,start,end,policy,carryIn,day) {
   const goals=sum((data.goalEntries||[]).filter(g=>!g.voidedAt&&g.date>=start&&g.date<end).map(g=>g.amountMinor));
   const reserved=sum((data.recurringOccurrences||[]).filter(r=>r.status==='reserved'&&r.dueDate<end).map(r=>r.amountMinor));
   const base=policy.baseBudgetMinor??data.baseBudgetMinor??0;
-  const available=sum([base,carryIn,-spent,-goals,-reserved]);
+  const excluded=sum(expenses.filter(o=>o.excludeFromDailyLimit).map(o=>o.amountMinor));
+  const available=sum([base,carryIn,-spent,excluded,-goals,-reserved]);
   const length=daysBetween(start,end), elapsed=daysBetween(start,day)+1, remaining=daysBetween(day,end);
-  const variableSpent=sum(expenses.filter(o=>!o.occurrenceId).map(o=>o.amountMinor));
-  const paidRegular=sum(expenses.filter(o=>o.occurrenceId).map(o=>o.amountMinor));
+  const variableSpent=sum(expenses.filter(o=>!o.occurrenceId&&!o.excludeFromDailyLimit).map(o=>o.amountMinor));
+  const paidRegular=sum(expenses.filter(o=>o.occurrenceId&&!o.excludeFromDailyLimit).map(o=>o.amountMinor));
   const variableBudget=sum([base,carryIn,-goals,-reserved,-paidRegular]);
-  return {start,end,length,elapsed,remaining,spent,goals,reserved,carryIn,baseBudget:base,available,
+  return {start,end,length,elapsed,remaining,spent,excluded,dailySpent:spent-excluded,goals,reserved,carryIn,baseBudget:base,available,
     safe:Math.floor(available/Math.max(1,remaining)),progress:variableBudget>0?variableSpent/variableBudget:0,
     pace:elapsed/length, variableBudget, rolloverEnabled:!!policy.rolloverEnabled, policy};
 }
@@ -48,7 +49,7 @@ export function calculateBudget(data,date) {
     const next=policies[policyIndex+1]; if(next&&next.effectiveFrom>start&&next.effectiveFrom<end) end=next.effectiveFrom;
     if(date<end) return details(data,start,end,policy,carry,date);
     const done=details(data,start,end,policy,carry,addDays(end,-1));
-    carry=policy.rolloverEnabled?sum([done.baseBudget,carry,-done.spent,-done.goals]):0;
+    carry=policy.rolloverEnabled?sum([done.baseBudget,carry,-done.dailySpent,-done.goals]):0;
     start=end;
   }
   throw new RangeError('Слишком много расчетных циклов');

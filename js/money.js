@@ -66,7 +66,8 @@ function combine(left, right, operator) {
 
 /** Parse exact decimal arithmetic, then round once to currency minor units. */
 export function evaluateExpression(source, currency = 'RUB') {
-  const text = String(source).trim().replaceAll(',', '.').replaceAll('×', '*')
+  const grouped = currencyDigits(currency)<3 ? String(source).replace(/\b[1-9]\d{0,2}(?:\.\d{3})+(?![\d.])/g, value => value.replaceAll('.', '')) : String(source);
+  const text = grouped.trim().replaceAll(',', '.').replaceAll('×', '*')
     .replaceAll('÷', '/').replaceAll('−', '-').replaceAll(/\s/g, '');
   if (!text) throw new Error('Введите сумму');
   if (text.length > 96) throw new Error('Выражение слишком длинное');

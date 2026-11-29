@@ -12,8 +12,8 @@ test('calculator uses decimal arithmetic and standard operator precedence', () =
 
 test('round once at the currency boundary, including half-minor units', () => {
   assert.equal(evaluateExpression('1/3', 'RUB'), 33);
-  assert.equal(evaluateExpression('2.675', 'RUB'), 268);
-  assert.equal(evaluateExpression('-1.005', 'RUB'), -101);
+  assert.equal(evaluateExpression('2,675', 'RUB'), 268);
+  assert.equal(evaluateExpression('-1,005', 'RUB'), -101);
   assert.equal(evaluateExpression('0.004+0.004', 'RUB'), 1);
   assert.equal(evaluateExpression('0', 'RUB'), 0);
 });
@@ -39,3 +39,5 @@ test('editing and formatting preserve safe-integer minor units at the limit', ()
   assert.equal(formatMoney(9007199254740990, 'RUB'), '90 071 992 547 409,90 ₽');
   assert.equal(formatMoney(12345, 'RUB', { hidden: true }), 'Сумма скрыта');
 });
+
+test('точка с тремя цифрами означает тысячи, два знака остаются копейками',()=>{assert.equal(evaluateExpression('12.500','RUB'),1250000);assert.equal(evaluateExpression('1.200','RUB'),120000);assert.equal(evaluateExpression('12.50','RUB'),1250);});

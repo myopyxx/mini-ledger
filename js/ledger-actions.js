@@ -24,7 +24,7 @@ export function validateEntryDate(date, today) {
 }
 
 export function refreshCarrot(snapshot, date, today) {
-  const rows = snapshot.operations.filter(row => row.date === date && row.kind === 'expense' && !row.isTrial && row.amountMinor > 0);
+  const rows = snapshot.operations.filter(row => row.date === date && row.kind === 'expense' && !row.isTrial && !row.excludeFromDailyLimit && row.amountMinor > 0);
   snapshot.carrotDays = snapshot.carrotDays.filter(row => row.date !== date);
   if (!rows.length) return;
   const allowanceMinor = calculateDayAllowance(snapshot, date);

@@ -1,5 +1,6 @@
 import { forecastRecurring, removeRecurringRule } from './recurrence.js';
 import { hasMoney } from './storage.js';
+import { habitProjection } from './notes-import.js';
 import { analyze, goalProgress, impulseInsight } from './insights.js';
 import { exportJSON, importJSON, exportCSV } from './backup.js';
 import { addDays, daysBetween } from './dates.js';
@@ -29,6 +30,7 @@ export function createScreens(ctx) {
    const {start,end}=period;
    const previousPeriod=ctx.budgetAt(addDays(start,-1));
    const a=analyze(d,start,end),prior=analyze(d,previousPeriod.start,start),hidden=d.settings.privacyEnabled;
+   const habit=habitProjection(d,start,end);
    const palette=['var(--blue)','var(--mint)','var(--amber)','var(--coral)','var(--indigo-text)','var(--text-secondary)'];
    let cursor=0;
    const segments=hidden?'':a.categories.map(([id,sum],i)=>{
@@ -60,6 +62,7 @@ export function createScreens(ctx) {
      `<div class="entry-kind period-control" role="group" aria-label="Период аналитики">${[0,-1].map(n=>`<button type="button" class="${offset===n?'is-selected':''}" aria-pressed="${offset===n}" data-action="s4-period" data-id="${n}">${n===0?'Текущий':'Прошлый'}</button>`).join('')}</div><p class="period-caption">${shortDate(start)} — ${shortDate(addDays(end,-1))}</p>`+
      card('Структура трат',`<div class="spending-ring"><svg class="donut" viewBox="0 0 100 100" aria-hidden="true"><circle class="donut-track" cx="50" cy="50" r="40" fill="none" stroke-width="${!a.total||hidden?5:10}"/>${segments}</svg><div class="donut-center"><span>Всего</span><strong class="private-money" aria-label="${esc(money(a.total))}">${hidden?'••••':esc(money(a.total))}</strong></div></div>${categoryList||'<p class="card-caption chart-empty">Пока нет расходов за этот период.</p>'}`)+
      card('Ваш ритм',`<p class="impulse-share">${hidden?'Доля скрыта':`Импульсивные покупки <strong>${Math.round(a.share*100)}%</strong>`}</p><p class="card-caption">${insight}</p>`)+
+     (habit?card('Привычки за месяц',`<p class="private-money">${esc(money(habit.monthly))}</p><p class="card-caption">Сиги и напитки: проекция на 30 дней по ${habit.days} дням наблюдения, а не прогноз обязательных расходов.</p>`):'')+
      card('Календарь',`<div class="calendar-heading"><button type="button" class="icon-button calendar-arrow" data-action="s4-month" data-id="-1" aria-label="Предыдущий месяц">${icon('chevronLeft')}</button><h3>${monthLabel(first)}</h3><button type="button" class="icon-button calendar-arrow" data-action="s4-month" data-id="1" aria-label="Следующий месяц">${icon('chevronRight')}</button></div><div class="heatmap">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(day=>`<span class="weekday">${day}</span>`).join('')}${'<span aria-hidden="true"></span>'.repeat(pad)}${daily.map((x,i)=>`<button type="button" class="heat-day ${x.date===now?'is-today':''} ${x.date===selectedDay?'is-selected':''}" data-action="s4-day" data-id="${x.date}" aria-label="${esc(dateLabel(x.date))}${x.date===now?', сегодня':''}" aria-pressed="${x.date===selectedDay}" ${x.date===now?'aria-current="date"':''} style="--day-heat:${hidden?0:x.exp/max*.25}"><span class="day-number">${i+1}</span>${x.exp||x.inc?`<span class="day-totals"><small class="private-money">${hidden?'••':x.exp?esc(compact(x.exp)):''}</small>${x.inc?`<small class="private-money day-income">${hidden?'••':'+'+esc(compact(x.inc))}</small>`:''}</span>`:''}</button>`).join('')}</div>${selectedDay?`<div class="calendar-detail"><h3>${shortDate(selectedDay)}</h3>${list(d.operations.filter(o=>o.date===selectedDay))}</div>`:'<p class="card-caption calendar-hint">Нажмите на день, чтобы увидеть операции.</p>'}`,'','calendar-card');
  }
 
@@ -92,7 +95,7 @@ export function createScreens(ctx) {
      settingsGroup('Бюджет',settingsRow('Бюджет и цикл','edit-cycle',esc(money(current.baseBudget)),'private-money')+settingsRow('Валюта','s4-currency',esc(d.settings.currency)),'Бюджет можно применить сразу; цикл изменится со следующего периода. Валюту можно сменить до первых записей.')+
      settingsGroup('Оформление и приватность',settingsRow('Тема','cycle-theme',themeLabel)+switchRow('Звуки','toggle-sound',d.settings.soundEnabled!==false)+switchRow('Скрывать суммы','s4-privacy',!!d.settings.privacyEnabled)+switchRow('Чек-ин Ozon','s4-ozon',!!d.settings.ozonCheckinEnabled),'Чек-ин напоминает забрать морковки в Ozon. Его можно отключить, когда акция закончится.')+
      groups+
-     settingsGroup('Резервные копии',`<div class="backup-status"><span class="list-caption">Хранилище</span><p>${esc(ctx.storageLabel())}</p></div><div class="backup-status"><span class="list-caption">Последняя копия JSON</span><p>${last?new Date(last).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Вы ещё не сохраняли копию'}</p>${old?'<small>Сохраните копию, чтобы ваши записи были под рукой.</small>':''}</div>`+settingsRow('Скачать JSON','s4-json')+settingsRow('Скачать CSV','s4-csv')+`<label class="settings-row import-row"><span class="settings-label">Восстановить JSON</span>${icon('chevronRight','row-chevron')}<input class="sr-only" id="backup-file" type="file" accept=".json,application/json"></label>`,'Данные хранятся только на этом устройстве. Скачанная копия поможет их восстановить.')+
+     settingsGroup('Резервные копии',`<div class="backup-status"><span class="list-caption">Хранилище</span><p>${esc(ctx.storageLabel())}</p></div><div class="backup-status"><span class="list-caption">Последняя копия JSON</span><p>${last?new Date(last).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Вы ещё не сохраняли копию'}</p>${old?'<small>Сохраните копию, чтобы ваши записи были под рукой.</small>':''}</div>`+settingsRow('Импорт из Заметок','notes-import')+settingsRow('Скачать JSON','s4-json')+settingsRow('Скачать CSV','s4-csv')+`<label class="settings-row import-row"><span class="settings-label">Восстановить JSON</span>${icon('chevronRight','row-chevron')}<input class="sr-only" id="backup-file" type="file" accept=".json,application/json"></label>`,'Данные хранятся только на этом устройстве. Скачанная копия поможет их восстановить.')+
      settingsGroup('Сброс данных',settingsRow('Очистить операции и историю','s4-reset-history')+settingsRow('Полный сброс приложения','s4-reset-full'));
  }
  const option=(id,label,selected)=>`<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(label)}</option>`;

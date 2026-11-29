@@ -1,3 +1,5 @@
+import { tileMode, tileCount, recentPrices, configureTiles } from './quick-tiles.js';
+import { parseNotes } from './notes-import.js';
 import { initialFilters, updateFilters, countRules, selectOperations, sortLabels, kindLabels } from './filters.js';
 import { createScreens } from './screens.js';
 import { bindChrome, installPressFeedback, fitAmount, animate, captureRows, settleRows, carrotFlash } from './micro.js';
@@ -40,6 +42,9 @@ let filterDraft = null;
 let onboardingStep = data.settings.budgetConfigured ? 2 : 1;
 let toastTimer = null;
 let undoAction = null;
+let lastQuickOperation=null;
+let heldTile=null;
+let notesPreview=null;
 let saveInProgress = false;
 let lastTemplateCommitAt = -Infinity;
 let dayChangedWhileSheetOpen = false;
@@ -100,7 +105,7 @@ function createData() {
     name, kind: 'expense', amountMinor, accountId: accounts[0].id, categoryId,
     contextTag: 'Нужное', note: name, sortOrder, iconKey,
   }));
-  return {
+  const fresh = {
     schemaVersion: 1,
     settings: { id: 'app', currency: 'RUB', currencyDigits: 2, timeZone: TIME_ZONE,
       theme: 'system', privacyEnabled: false, onboardingComplete: false, budgetConfigured: false,
@@ -110,6 +115,8 @@ function createData() {
     accounts, categories, templates, operations: [], carrotDays: [], ozonCheckins: [],
     cyclePolicies: [], recurringRules: [], recurringOccurrences: [], goals: [], goalEntries: [], categoryBudgets: [],
   };
+  configureTiles(fresh, stamp);
+  return fresh;
 }
 
 function total(values) {
@@ -237,7 +244,7 @@ function settleCarrots(snapshot) {
   const date = today();
   for (const record of snapshot.carrotDays) {
     if (record.date >= date || record.status !== 'pending') continue;
-    const spentMinor = total(realExpenses(record.date, snapshot).filter((operation) => operation.amountMinor > 0)
+    const spentMinor = total(realExpenses(record.date, snapshot).filter((operation) => operation.amountMinor > 0 && !operation.excludeFromDailyLimit)
       .map((operation) => operation.amountMinor));
     record.status = record.allowanceMinor > 0 && spentMinor > 0 && spentMinor <= record.allowanceMinor ? 'earned' : 'missed';
     record.spentMinor = spentMinor;
@@ -429,10 +436,7 @@ function renderToday() {
 function renderTemplates(inSheet) {
   const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
   if (!templates.length) return `<button class="template-chip template-create" data-action="create-template">${icon('plus')} Создать шаблон</button>`;
-  return `<div class="template-rail${inSheet ? ' sheet-templates' : ''}">${templates.map((template) => {
-    const category = data.categories.find((item) => item.id === template.categoryId);
-    return `<button class="template-chip" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(`${template.name}, ${money(template.amountMinor)}. Записать одним касанием`)}"><span class="template-icon tint-${category?.colorToken || 'blue'}">${icon(template.iconKey || category?.iconKey || 'category')}</span><span class="template-title">${escapeHTML(template.name)}</span><span class="template-amount">${escapeHTML(money(template.amountMinor))}</span></button>`;
-  }).join('')}</div>`;
+  return `<div class="quick-grid">${templates.slice(0,6).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>`;
 }
 
 function renderFilterChips() {
@@ -519,7 +523,7 @@ function openQuickAdd({ operation = null, duplicate = false, trial = false } = {
     accountId: operation?.accountId || filters.accountId || data.accounts[0].id,
     toAccountId: operation?.toAccountId || data.accounts.find((account) => account.id !== (operation?.accountId || filters.accountId || data.accounts[0].id))?.id,
     categoryId: operation?.categoryId || null, contextTag: operation?.contextTag || 'Нужное',
-    note: operation?.note || '', date: duplicate ? today() : operation?.date || today(), isTrial: trial || (!duplicate && !!operation?.isTrial),
+    templateId: operation?.templateId || null, excludeFromDailyLimit: !!operation?.excludeFromDailyLimit, note: operation?.note || '', date: duplicate ? today() : operation?.date || today(), isTrial: trial || (!duplicate && !!operation?.isTrial),
   };
   openModal(renderQuickAdd(), 'quick');
   updateAmount();
@@ -535,6 +539,8 @@ function renderQuickAdd() {
     <div class="entry-meta"><button type="button" class="entry-context" id="entry-contexts" data-action="cycle-context" aria-label="Контекст: ${escapeHTML(draft.contextTag || 'Нужное')}. Изменить" ${draft.kind === 'transfer' ? 'hidden' : ''}>${escapeHTML(draft.contextTag || 'Нужное')}</button><button type="button" class="entry-note-toggle" data-action="toggle-entry-note" aria-expanded="${!!draft.note}" aria-controls="entry-note-field">${draft.note ? 'Заметка' : '+ Заметка'}</button></div>
     <label class="entry-note" id="entry-note-field" ${draft.note ? '' : 'hidden'}><span class="sr-only">Заметка</span><input class="text-input" id="entry-note" type="text" maxlength="140" placeholder="Заметка, если хочется" value="${escapeHTML(draft.note)}" autocomplete="off"></label>
     <p class="error-message" id="entry-error" role="alert" hidden></p>${draft.isTrial ? '<p class="field-hint trial-note">Пробная: не влияет на деньги и морковки.</p>' : ''}
+    <label class="large-toggle"><input type="checkbox" id="entry-large" ${draft.excludeFromDailyLimit?'checked':''}> Разовая крупная · вне дневного лимита</label>
+    ${draft.templateId?`<div class="recent-prices">${recentPrices(data,draft.categoryId).map(value=>`<button type="button" data-action="recent-price" data-id="${value}">${escapeHTML(money(value))}</button>`).join('')}</div>`:''}
     <div class="sheet-keyboard"><div class="keypad" role="group" aria-label="Калькулятор суммы">${keys.map(([label, key]) => `<button class="key ${['/', '*', '-', '+'].includes(key) ? 'key-operator' : key === 'backspace' ? 'key-delete' : ''}" data-action="calculator-key" data-key="${key}" aria-label="${escapeHTML(({ '/': 'Разделить', '*': 'Умножить', '-': 'Вычесть', '+': 'Сложить', '.': 'Десятичная запятая', backspace: 'Удалить последнюю цифру' })[key] || label)}">${label}</button>`).join('')}</div>
     <button class="button-primary sheet-save" data-action="save-entry" id="entry-save">${draft.isTrial ? 'Сохранить пробную' : draft.id ? 'Сохранить изменения' : 'Записать расход'}</button></div></div>`;
 }
@@ -572,6 +578,7 @@ function updateAmount() {
 function calculatorKey(key) {
   if (!draft) return;
   sound.play('key');
+  if(draft.replaceAmount){if(/^[0-9.]$/.test(key))draft.expression='';draft.replaceAmount=false;}
   if (key === 'backspace') draft.expression = draft.expression.slice(0, -1);
   else if (draft.expression.length < 96) {
     if (draft.expression === '0' && /\d/.test(key)) draft.expression = key;
@@ -606,7 +613,7 @@ async function saveEntry() {
     const operation = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({ date, tags: [] });
     Object.assign(operation, { kind: entry.kind, amountMinor, accountId: entry.accountId,
       categoryId: entry.kind === 'transfer' ? null : entry.categoryId,
-      contextTag: entry.kind === 'transfer' ? null : entry.contextTag, note: entry.note.trim(), isTrial: entry.isTrial, date });
+      contextTag: entry.kind === 'transfer' ? null : entry.contextTag, note: entry.note.trim(), isTrial: entry.isTrial, date, templateId:entry.templateId||null, excludeFromDailyLimit:!!entry.excludeFromDailyLimit });
     if (entry.kind === 'transfer') operation.toAccountId = entry.toAccountId;
     else delete operation.toAccountId;
     if (entry.kind !== 'expense') delete operation.occurrenceId;
@@ -619,6 +626,7 @@ async function saveEntry() {
       refreshCarrot(candidate, operation.date, today());
       if (existing && existing.date !== operation.date) refreshCarrot(candidate, existing.date, today());
       setOccurrencePayment(candidate, operation, true);
+      for(const template of candidate.templates) if(template.categoryId===operation.categoryId) template.recentAmounts=recentPrices(candidate,operation.categoryId);
       candidate.settings.onboardingComplete = true;
     });
     draft = null;
@@ -637,6 +645,7 @@ async function saveEntry() {
       });
       render(); showToast('Запись отменена');
     });
+    if(entry.templateId&&!entry.id){const template=data.templates.find(t=>t.id===entry.templateId);toastRoot.querySelector('.undo-toast').insertAdjacentHTML('beforeend','<button data-action="other-price">Другая цена</button>');lastQuickOperation=operation.id;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastRoot.textContent='';undoAction=null;},4000);}
     if (!operation.isTrial) pwa?.showInstallHint();
   } catch (error) {
     sound.play('warning');
@@ -648,31 +657,22 @@ async function saveEntry() {
   }
 }
 
+function openTemplateAmount(template, operation = null) {
+  openQuickAdd({operation});
+  Object.assign(draft,{templateId:template.id,kind:template.kind,accountId:template.accountId,categoryId:template.categoryId,contextTag:template.contextTag,note:template.note||template.name,expression:operation?inputAmount(operation.amountMinor,data.settings.currency):tileMode(template)==='instant'?inputAmount(template.amountMinor,data.settings.currency):'',replaceAmount:true});
+  openModal(renderQuickAdd(),'quick'); updateAmount();
+}
 async function useTemplate(id) {
-  const template = data.templates.find((item) => item.id === id);
-  if (!template || saveInProgress) return;
-  if (performance.now() - lastTemplateCommitAt < 350) return;
-  if (sheetKind === 'quick' && !draft) return;
-  lastTemplateCommitAt = performance.now();
-  if (template.amountMinor === 0) {
-    openQuickAdd({ trial: !data.settings.onboardingComplete });
-    draft.expression = '0'; draft.categoryId = template.categoryId; draft.note = template.note || template.name;
-    updateAmount();
-    showToast('Нулевую сумму нужно подтвердить кнопкой записи');
-    return;
-  }
-  const isTrial = !data.settings.onboardingComplete || !!draft?.isTrial;
-  draft = { id: null, kind: template.kind, expression: inputAmount(template.amountMinor, data.settings.currency),
-    accountId: template.accountId, categoryId: template.categoryId, contextTag: template.contextTag,
-    toAccountId: template.toAccountId, currency: data.settings.currency,
-    note: template.note || template.name, isTrial };
-  sound.play('select');
+  const template=data.templates.find(t=>t.id===id);if(!template||saveInProgress)return;
+  if(tileMode(template)==='ask-amount'||template.amountMinor<=0){openTemplateAmount(template);return;}
+  if(performance.now()-lastTemplateCommitAt<350)return;lastTemplateCommitAt=performance.now();
+  draft={templateId:id,kind:template.kind,expression:inputAmount(template.amountMinor,data.settings.currency),accountId:template.accountId,categoryId:template.categoryId,contextTag:template.contextTag,currency:data.settings.currency,note:template.note||template.name,date:today(),isTrial:false};
   await saveEntry();
 }
 
 function showBreakdown() {
   const budget = metrics();
-  openModal(`${sheetHeader('Можно сегодня')}<div class="sheet-form"><p class="sheet-intro">Остаток бюджета распределён на дни до ${escapeHTML(shortDate(addDays(budget.end, -1)))}, включая сегодня.</p><dl class="breakdown-list"><div><dt>Бюджет периода</dt><dd>${escapeHTML(money(budget.baseBudget))}</dd></div><div><dt>Перенос прошлого периода</dt><dd>${escapeHTML(money(budget.carryIn))}</dd></div><div><dt>Потрачено</dt><dd>− ${escapeHTML(money(budget.spent))}</dd></div><div><dt>Отложено в копилки</dt><dd>− ${escapeHTML(money(budget.goals))}</dd></div><div><dt>Зарезервировано на платежи</dt><dd>− ${escapeHTML(money(budget.reserved))}</dd></div><div><dt>Осталось дней</dt><dd>${budget.remaining}</dd></div><div><dt>Можно сегодня</dt><dd>${escapeHTML(money(budget.safe))}</dd></div></dl><p class="field-hint">Кольцо сравнивает переменные расходы со свободным бюджетом после обязательств и копилок. Переводы и пробные записи не входят в расходы. Доход пополняет счёт, но не увеличивает бюджет автоматически.</p><button class="button-secondary" data-action="edit-cycle">Бюджет и цикл</button></div>`, 'breakdown');
+  openModal(`${sheetHeader('Можно сегодня')}<div class="sheet-form"><p class="sheet-intro">Остаток бюджета распределён на дни до ${escapeHTML(shortDate(addDays(budget.end, -1)))}, включая сегодня.</p><dl class="breakdown-list"><div><dt>Бюджет периода</dt><dd>${escapeHTML(money(budget.baseBudget))}</dd></div><div><dt>Перенос прошлого периода</dt><dd>${escapeHTML(money(budget.carryIn))}</dd></div><div><dt>Потрачено</dt><dd>− ${escapeHTML(money(budget.spent))}</dd></div><div><dt>Разовые вне дневного лимита</dt><dd>+ ${escapeHTML(money(budget.excluded))}</dd></div><div><dt>Отложено в копилки</dt><dd>− ${escapeHTML(money(budget.goals))}</dd></div><div><dt>Зарезервировано на платежи</dt><dd>− ${escapeHTML(money(budget.reserved))}</dd></div><div><dt>Осталось дней</dt><dd>${budget.remaining}</dd></div><div><dt>Можно сегодня</dt><dd>${escapeHTML(money(budget.safe))}</dd></div></dl><p class="field-hint">Кольцо сравнивает переменные расходы со свободным бюджетом после обязательств и копилок. Переводы и пробные записи не входят в расходы. Доход пополняет счёт, но не увеличивает бюджет автоматически.</p><button class="button-secondary" data-action="edit-cycle">Бюджет и цикл</button></div>`, 'breakdown');
 }
 
 function openCycleSettings() {
@@ -746,7 +746,7 @@ function openBalances() {
 function operationMenu(id) {
   const operation = data.operations.find((item) => item.id === id);
   if (!operation) return;
-  openModal(`${sheetHeader(operation.note || 'Действия с записью')}<div class="sheet-form operation-actions"><p class="operation-detail">${escapeHTML(money(operation.amountMinor))}${operation.isTrial ? ' · Пробная' : ''}</p><button class="button-secondary" data-action="edit-operation" data-id="${id}">Изменить запись</button><button class="button-secondary" data-action="duplicate-operation" data-id="${id}">${operation.isTrial ? 'Записать похожую обычную трату' : 'Дублировать'}</button><button class="button-destructive" data-action="delete-operation" data-id="${id}">Удалить запись</button></div>`, 'operation');
+  openModal(`${sheetHeader(operation.note || 'Действия с записью')}<div class="sheet-form operation-actions"><p class="operation-detail">${escapeHTML(money(operation.amountMinor))}${operation.isTrial ? ' · Пробная' : ''}</p><button class="button-secondary" data-action="edit-operation" data-id="${id}">Изменить запись</button><button class="button-secondary" data-action="add-to-operation" data-id="${id}">Докинуть сумму</button><button class="button-secondary" data-action="duplicate-operation" data-id="${id}">${operation.isTrial ? 'Записать похожую обычную трату' : 'Дублировать'}</button><button class="button-destructive" data-action="delete-operation" data-id="${id}">Удалить запись</button></div>`, 'operation');
 }
 
 function categoryPicker(id) {
@@ -758,12 +758,12 @@ function categoryPicker(id) {
 
 function manageTemplates() {
   const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
-  openModal(`${sheetHeader('Быстрые шаблоны')}<div class="sheet-form"><p class="sheet-intro">Один тап — одна запись. Расставьте привычные траты в удобном порядке.</p><div class="template-manager">${templates.map((template, index) => `<div class="template-editor-row"><button class="template-edit-button" data-action="edit-template" data-id="${template.id}"><strong>${escapeHTML(template.name)}</strong><span>${escapeHTML(money(template.amountMinor))}</span></button><div class="template-order"><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="-1" aria-label="Переместить ${escapeHTML(template.name)} выше" ${index === 0 ? 'disabled' : ''}>↑</button><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="1" aria-label="Переместить ${escapeHTML(template.name)} ниже" ${index === templates.length - 1 ? 'disabled' : ''}>↓</button></div></div>`).join('')}</div><button class="button-primary" data-action="create-template">${icon('plus')} Новый шаблон</button></div>`, 'templates');
+  openModal(`${sheetHeader('Быстрые шаблоны')}<div class="sheet-form"><p class="sheet-intro">Один тап — одна запись. Расставьте привычные траты в удобном порядке.</p><div class="template-manager">${templates.map((template, index) => `<div class="template-editor-row"><button class="template-edit-button" data-action="edit-template" data-id="${template.id}"><strong>${escapeHTML(template.name)}</strong><span>${escapeHTML(money(template.amountMinor))}</span></button><div class="template-order"><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="-1" aria-label="Переместить ${escapeHTML(template.name)} выше" ${index === 0 ? 'disabled' : ''}>↑</button><button class="icon-button" data-action="move-template" data-id="${template.id}" data-direction="1" aria-label="Переместить ${escapeHTML(template.name)} ниже" ${index === templates.length - 1 ? 'disabled' : ''}>↓</button></div></div>`).join('')}</div><button type="button" class="button-secondary" data-action="configure-tiles">Настроить ежедневную шестёрку (заменит шаблоны)</button><button class="button-primary" data-action="create-template">${icon('plus')} Новый шаблон</button></div>`, 'templates');
 }
 
 function editTemplate(id = null) {
   const template = id ? data.templates.find((item) => item.id === id) : null;
-  openModal(`${sheetHeader(template ? 'Изменить шаблон' : 'Новый шаблон')}<form id="template-form" class="sheet-form" data-id="${id || ''}" novalidate><div class="field-group"><label class="field-label" for="template-name">Название</label><input class="text-input" id="template-name" name="name" maxlength="40" required autocomplete="off" placeholder="Например, кофе" value="${escapeHTML(template?.name || '')}"></div><div class="field-group"><label class="field-label" for="template-amount">Сумма, ${escapeHTML(currencySymbol(data.settings.currency))}</label><input class="text-input" id="template-amount" name="amount" inputmode="decimal" autocomplete="off" placeholder="250" value="${template ? inputAmount(template.amountMinor, data.settings.currency) : ''}"></div><div class="field-group"><label class="field-label" for="template-account">Счёт</label><select class="text-input" id="template-account" name="accountId">${accountOptions(template?.accountId || data.accounts[0].id)}</select></div><div class="field-group"><label class="field-label" for="template-category">Категория</label><select class="text-input" id="template-category" name="categoryId">${categoryOptions('expense', template?.categoryId)}</select></div><div class="field-group"><label class="field-label" for="template-context">Контекст</label><select class="text-input" id="template-context" name="contextTag">${CONTEXTS.map((tag) => `<option ${tag === (template?.contextTag || 'Нужное') ? 'selected' : ''}>${tag}</option>`).join('')}</select></div><p class="error-message" id="template-error" role="alert" hidden></p><button class="button-primary" type="submit">Сохранить шаблон</button>${template ? `<button class="button-destructive" type="button" data-action="delete-template" data-id="${id}">Удалить шаблон</button>` : ''}</form>`, 'template-editor');
+  openModal(`${sheetHeader(template ? 'Изменить шаблон' : 'Новый шаблон')}<form id="template-form" class="sheet-form" data-id="${id || ''}" novalidate><div class="field-group"><label class="field-label" for="template-name">Название</label><input class="text-input" id="template-name" name="name" maxlength="40" required autocomplete="off" placeholder="Например, кофе" value="${escapeHTML(template?.name || '')}"></div><div class="field-group"><label class="field-label">Режим</label><select class="text-input" name="mode"><option value="instant" ${tileMode(template||{})==='instant'?'selected':''}>Записывать сразу</option><option value="ask-amount" ${tileMode(template||{})==='ask-amount'?'selected':''}>Спрашивать сумму</option></select></div><div class="field-group"><label class="field-label" for="template-amount">Сумма, ${escapeHTML(currencySymbol(data.settings.currency))}</label><input class="text-input" id="template-amount" name="amount" inputmode="decimal" autocomplete="off" placeholder="250" value="${template ? inputAmount(template.amountMinor, data.settings.currency) : ''}"></div><div class="field-group"><label class="field-label" for="template-account">Счёт</label><select class="text-input" id="template-account" name="accountId">${accountOptions(template?.accountId || data.accounts[0].id)}</select></div><div class="field-group"><label class="field-label" for="template-category">Категория</label><select class="text-input" id="template-category" name="categoryId">${categoryOptions('expense', template?.categoryId)}</select></div><div class="field-group"><label class="field-label" for="template-context">Контекст</label><select class="text-input" id="template-context" name="contextTag">${CONTEXTS.map((tag) => `<option ${tag === (template?.contextTag || 'Нужное') ? 'selected' : ''}>${tag}</option>`).join('')}</select></div><p class="error-message" id="template-error" role="alert" hidden></p><button class="button-primary" type="submit">Сохранить шаблон</button>${template ? `<button class="button-destructive" type="button" data-action="delete-template" data-id="${id}">Удалить шаблон</button>` : ''}</form>`, 'template-editor');
 }
 
 function showError(id, message) {
@@ -824,6 +824,10 @@ const screens = createScreens({get:()=>data, commit:commitChange, render, money,
 document.addEventListener('change',event=>{void screens.file(event.target);});
 
 document.addEventListener('pointerdown', (event) => { void sound.unlock(event); }, { capture: true, passive: true });
+let tileHoldTimer=null;
+const cancelTileHold=()=>{clearTimeout(tileHoldTimer);tileHoldTimer=null;};
+document.addEventListener('pointerdown',event=>{const tile=event.target.closest('.quick-tile');if(!tile)return;heldTile=null;tileHoldTimer=setTimeout(()=>{const template=data.templates.find(t=>t.id===tile.dataset.id);if(template){heldTile=template.id;openTemplateAmount(template);}},300);},{passive:true});
+document.addEventListener('pointerup',cancelTileHold);document.addEventListener('pointercancel',cancelTileHold);document.addEventListener('pointermove',event=>{if(event.movementX||event.movementY)cancelTileHold();},{passive:true});
 
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-action]');
@@ -886,7 +890,12 @@ document.addEventListener('click', async (event) => {
       button.textContent = field.hidden ? '+ Заметка' : 'Заметка';
       if (!field.hidden) document.getElementById('entry-note').focus({ preventScroll: true });
     } else if (action === 'save-entry') await saveEntry();
-    else if (action === 'use-template') await useTemplate(id);
+    else if (action === 'use-template') { if(heldTile===id){heldTile=null;return;} await useTemplate(id); }
+    else if (action === 'other-price') {const operation=data.operations.find(o=>o.id===lastQuickOperation),template=data.templates.find(t=>t.id===operation?.templateId);if(template)openTemplateAmount(template,operation);}
+    else if (action === 'recent-price'&&draft) {draft.expression=inputAmount(Number(id),data.settings.currency);await saveEntry();}
+    else if (action === 'add-to-operation') {const operation=data.operations.find(o=>o.id===id);if(operation){openQuickAdd({operation});draft.expression=inputAmount(operation.amountMinor,data.settings.currency)+'+';updateAmount();}}
+    else if (action === 'configure-tiles') {await commitChange(c=>configureTiles(c,stamp));render();closeModal();}
+
     else if (action === 'show-breakdown') showBreakdown();
     else if (action === 'edit-cycle') openCycleSettings();
     else if (action === 'show-carrots') showCarrots();
@@ -903,6 +912,9 @@ document.addEventListener('click', async (event) => {
     else if (action === 'account-filter') { filters.accountId = filters.accountId === id ? null : id; render(); }
     else if (action === 'clear-account-filter') { filters.accountId = null; render(); }
     else if (action === 'reset-search') { filters = initialFilters(); render(); }
+    else if (action === 'notes-import') {notesPreview=null;openModal(`${sheetHeader('Импорт из Заметок')}<div class="sheet-form"><p>Вставьте записи с датами и суммами. История добавится к существующей базе в ${escapeHTML(data.settings.currency)}.</p><textarea class="text-input" id="notes-text" rows="8" aria-label="Текст заметок"></textarea><button type="button" class="button-primary" data-action="notes-preview">Проверить записи</button></div>`,'notes');}
+    else if (action === 'notes-preview') {notesPreview=parseNotes(document.getElementById('notes-text').value,{today:today(),currency:data.settings.currency});openModal(`${sheetHeader('Проверить импорт')}<div class="sheet-form"><p>${notesPreview.rows.length} операций · ${escapeHTML(money(notesPreview.totalMinor))}</p><p>Счёт: ${escapeHTML(data.accounts[0].name)}. Строки без известной категории останутся без категории.</p><div class="notes-preview">${notesPreview.rows.map(r=>`<p>${escapeHTML(r.date)} · ${escapeHTML(r.note)} · ${escapeHTML(money(r.amountMinor))}</p>`).join('')}</div><p>Не распознано: ${notesPreview.unknown.length}</p>${notesPreview.unknown.map(r=>`<p>${r.line}: ${escapeHTML(r.text)}</p>`).join('')}<button type="button" class="button-primary" data-action="notes-confirm" ${notesPreview.rows.length?'':'disabled'}>Добавить историю</button></div>`,'notes-preview');}
+    else if (action === 'notes-confirm') {if(!notesPreview)throw Error('Вставьте заметки снова');const preview=notesPreview;await commitChange(c=>{for(const row of preview.rows){let category=c.categories.find(x=>x.name===row.categoryName&&x.kind==='expense');if(row.categoryName&&!category){category=stamp({name:row.categoryName,kind:'expense',iconKey:'category',colorToken:'blue',sortOrder:c.categories.length});c.categories.push(category);}c.operations.push(stamp({date:row.date,note:row.note,amountMinor:row.amountMinor,accountId:c.accounts[0].id,categoryId:category?.id||null,kind:'expense',tags:[],contextTag:'Нужное',isTrial:false}));}for(const date of new Set(preview.rows.map(r=>r.date)))refreshCarrot(c,date,today());});notesPreview=null;closeModal();render();showToast('История добавлена');}
     else if (action === 'open-filters') openFilters();
     else if (action === 'filter-draft') { filterDraft = updateFilters(filterDraft,{[button.dataset.field]:id === 'all-null' ? null : id},data.categories); refreshFilterSheet(); }
     else if (action === 'filter-reset-draft') { filterDraft = {...initialFilters(),query:filters.query}; refreshFilterSheet(); }
@@ -1002,7 +1014,7 @@ document.addEventListener('submit', async (event) => {
         const template = existing || stamp({ sortOrder: candidate.templates.length, kind: 'expense' });
         Object.assign(template, { name, amountMinor, accountId: String(fields.get('accountId')),
           categoryId: String(fields.get('categoryId')) || null, contextTag: String(fields.get('contextTag')),
-          note: name, updatedAt: new Date().toISOString(), revision: template.revision + (existing ? 1 : 0) });
+          mode:String(fields.get('mode')||'instant'), note: name, updatedAt: new Date().toISOString(), revision: template.revision + (existing ? 1 : 0) });
         if (!existing) candidate.templates.push(template);
       });
       manageTemplates(); render(); sound.play('success'); showToast('Шаблон сохранён');
@@ -1039,6 +1051,7 @@ document.addEventListener('change', (event) => {
   if (event.target.id === 'reset-ack') { const confirm = document.querySelector('[data-action="s4-reset-confirm"]'); if (confirm) confirm.disabled = !event.target.checked; }
   if (event.target.closest('#cycle-form')) updateCyclePreview();
   if (!draft) return;
+  if (event.target.id === 'entry-large') draft.excludeFromDailyLimit=event.target.checked;
   if (event.target.id === 'entry-date') draft.date = event.target.value;
   if (event.target.id === 'entry-account') {
     draft.accountId = event.target.value;

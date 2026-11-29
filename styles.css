@@ -251,6 +251,19 @@ a { color: var(--blue-text); text-decoration: none; }
 .account-card.tint-coral .account-icon, .template-icon.tint-coral { color: var(--coral-text); }
 .account-card.tint-indigo .account-icon, .template-icon.tint-indigo { color: var(--indigo-text); }
 .template-rail { display: flex; gap: 8px; padding: 2px 0 6px; overflow-x: auto; scrollbar-width: none; }
+.quick-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.quick-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 100px; padding: 12px; border-radius: 18px; background: var(--surface); color: var(--text-primary); text-align: left; }
+.quick-tile > span:not(.template-icon) { font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.quick-tile small { font-family: var(--font-accent); font-variant-numeric: tabular-nums; font-size: .75rem; color: var(--text-secondary); }
+.quick-tile b { position: absolute; top: 8px; right: 8px; color: var(--blue-text); font-size: .6875rem; }
+.recent-prices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.recent-prices button { padding: 8px 10px; min-height: 44px; border-radius: 12px; background: var(--blue-tint); color: var(--blue-text); font-size: .8125rem; }
+.large-toggle { display: flex; align-items: center; min-height: 44px; gap: 8px; color: var(--text-secondary); font-size: .75rem; }
+.large-toggle input { width: 18px; height: 18px; }
+.undo-toast:has([data-action="other-price"]) { flex-wrap: wrap; }
+.undo-toast:has([data-action="other-price"]) > span { flex: 1 0 100%; }
+.notes-preview { max-height: 220px; overflow-y: auto; font-size: .8125rem; line-height: 1.5; }
+.notes-preview p + p { margin-top: 8px; }
 .today-screen > .template-rail, .templates-section { margin-bottom: 22px; }
 .template-chip { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 8px 12px; min-height: 44px; border-radius: 14px; background: var(--surface); white-space: nowrap; text-align: left; }
 .template-icon { color: var(--amber-text); display: inline-flex; align-items: center; justify-content: center; }
@@ -732,7 +745,7 @@ a { color: var(--blue-text); text-decoration: none; }
 .quick-sheet[data-kind="quick"] .sheet-body { display: flex; flex-direction: column; }
 .quick-sheet[data-kind="quick"] .entry-kind { margin: 0; }
 .quick-sheet[data-kind="quick"] .amount-display { display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; padding: 28px 4px 24px; }
-.quick-sheet[data-kind="quick"] .amount-expression { min-height: 20px; margin-bottom: 0; padding-inline: 64px; }
+.quick-sheet[data-kind="quick"] .amount-expression { position: absolute; top: 4px; left: 0; right: 0; min-height: 20px; margin-bottom: 0; padding-inline: 64px; }
 .quick-sheet[data-kind="quick"] .amount-value { width: 100%; min-width: 0; font-size: 52px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .quick-sheet[data-kind="quick"] .amount-display > .button-tertiary { top: -4px; }
 .quick-sheet[data-kind="quick"] .entry-selectors { gap: 10px; margin-bottom: 0; }
