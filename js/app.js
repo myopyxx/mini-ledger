@@ -1,4 +1,4 @@
-import { tileMode, tileCount, recentPrices, configureTiles, hasOldTilePreset } from './quick-tiles.js';
+import { tileMode, tileCount, recentPrices, configureTiles, addNotesTiles } from './quick-tiles.js';
 import { parseNotes } from './notes-import.js';
 import { initialFilters, updateFilters, countRules, selectOperations, sortLabels, kindLabels } from './filters.js';
 import { createScreens } from './screens.js';
@@ -117,6 +117,7 @@ function createData() {
     cyclePolicies: [], recurringRules: [], recurringOccurrences: [], goals: [], goalEntries: [], categoryBudgets: [],
   };
   configureTiles(fresh, stamp);
+  fresh.settings.notesTilesAdded = true;
   return fresh;
 }
 
@@ -437,7 +438,7 @@ function renderToday() {
 function renderTemplates(inSheet) {
   const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
   if (!templates.length) return `<button class="template-chip template-create" data-action="create-template">${icon('plus')} Создать шаблон</button>`;
-  return `<div class="quick-grid">${(showAllTemplates?templates:templates.slice(0,6)).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>${templates.length>6?`<button type="button" class="button-tertiary quick-more" data-action="toggle-templates" aria-expanded="${showAllTemplates}">${showAllTemplates?'Свернуть':`Показать все ${templates.length}`}</button>`:''}`;
+  return `<div class="quick-grid">${(showAllTemplates?templates:templates.slice(0,6)).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>${templates.length>6?`<button type="button" class="button-tertiary quick-more" data-action="toggle-templates" aria-expanded="${showAllTemplates}">${showAllTemplates?'Свернуть':`Показать все траты (${templates.length})`}</button>`:''}`;
 }
 
 function renderFilterChips() {
@@ -1130,7 +1131,7 @@ async function bootstrap() {
     const restored = await storage.load();
     data = restored.data || createData(); dataRevision = restored.revision || 0;
     const original = JSON.stringify(data);
-    if (restored.data && hasOldTilePreset(data) && !restored.status?.readOnly) configureTiles(data,stamp);
+    if (restored.data && !restored.status?.readOnly) addNotesTiles(data,stamp);
     const earnedBefore = data.carrotDays.filter((record) => record.status === 'earned').length;
     storageStatus = restored.status || storage.getStatus();
     normalizeData(data);

@@ -20,3 +20,19 @@ export function recentPrices(data,categoryId){return [...new Set(data.operations
 export function tileMode(template){return template.mode||'instant';}
 export function tileCount(data,template,date){return data.operations.filter(o=>!o.isTrial&&o.date===date&&o.templateId===template.id).length;}
 export function configureTiles(data,stamp){const account=data.accounts.find(a=>a.name==='Ozon Карта')||data.accounts[0],previous=new Map(data.templates.map(t=>[t.name,t]));data.templates=tileDefaults.map(([name,amountMinor,mode,iconKey],sortOrder)=>{const categoryName=noteCategory(name)||name;let category=data.categories.find(c=>c.kind==='expense'&&c.name===categoryName);if(!category){category=stamp({name:categoryName,kind:'expense',iconKey,colorToken:'blue',sortOrder:data.categories.length});data.categories.push(category);}const prior=previous.get(name==='Озон'?'Ozon':name);return {...(prior||stamp({})),name,amountMinor,mode,iconKey,sortOrder,categoryId:category.id,accountId:account.id,contextTag:'Нужное',note:name,kind:'expense',recentAmounts:[]};});}
+// Add the preset once while retaining existing templates and their identifiers.
+export function addNotesTiles(data,stamp){
+ if(data.settings.notesTilesAdded || data.settings.currency!=='RUB')return false;
+ const existing=data.templates;
+ const presetData={accounts:data.accounts,categories:data.categories,templates:[],settings:data.settings};
+ configureTiles(presetData,stamp);
+ const byName=new Map(existing.map(t=>[t.name.toLocaleLowerCase('ru-RU'),t]));
+ const used=new Set();
+ const preset=presetData.templates.map((tile,index)=>{
+  const match=byName.get(tile.name.toLocaleLowerCase('ru-RU')) || (tile.name==='Озон'?byName.get('ozon'):null);
+  if(match){used.add(match.id);return {...match,sortOrder:index};}
+  return tile;
+ });
+ const rest=existing.filter(t=>!used.has(t.id)).map((t,i)=>({...t,sortOrder:preset.length+i}));
+ data.templates=[...preset,...rest];data.settings.notesTilesAdded=true;return true;
+}
