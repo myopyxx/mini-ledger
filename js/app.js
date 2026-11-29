@@ -1,7 +1,8 @@
 import { createScreens } from './screens.js';
+import { clearHistory, applyCurrentBudget, validateEntryDate, refreshCarrot } from './ledger-actions.js';
 import { currencyDigits, currencySymbol, evaluateExpression, formatMoney, formatNumber, inputAmount } from './money.js';
 import { openStorage } from './storage.js';
-import { calculateBudget, calculateDayAllowance, accountBalance as calculateAccountBalance } from './budget.js';
+import { calculateBudget, accountBalance as calculateAccountBalance } from './budget.js';
 import { todayMoscow, cycleForDate, addDays } from './dates.js';
 import { reconcileRecurringOccurrences } from './recurrence.js';
 import { openSheet } from './sheet.js';
@@ -179,13 +180,13 @@ async function commitChange(mutator, options = {}) {
     if (storageStatus.readOnly) throw new Error(storageStatus.message || 'Эта вкладка доступна только для чтения');
     const candidate = structuredClone(data);
     normalizeData(candidate);
-    reconcileRecurringOccurrences(candidate, today());
+    if (!options.skipReconcile) reconcileRecurringOccurrences(candidate, today());
     mutator(candidate);
     normalizeData(candidate);
-    reconcileRecurringOccurrences(candidate, today());
+    if (!options.skipReconcile) reconcileRecurringOccurrences(candidate, today());
     validateOperationTotals(candidate.operations, candidate);
     calculateBudget(candidate, today());
-    const saved = await storage.save(candidate, { expectedRevision: dataRevision, recoveryBackup: !!options.restoringBackup, restoringBackup: !!options.restoringBackup });
+    const saved = await storage.save(candidate, { expectedRevision: dataRevision, recoveryBackup: !!options.restoringBackup, restoringBackup: !!options.restoringBackup, reset: !!options.fullReset });
     data = saved.data || candidate;
     dataRevision = saved.revision;
     storageStatus = saved.status || storage.getStatus();
@@ -228,15 +229,6 @@ function storageLabel() {
 
 function checkedInOzon(date, snapshot = data) {
   return snapshot.ozonCheckins.some((record) => (typeof record === 'string' ? record : record.date) === date);
-}
-
-function snapshotCarrotBeforeExpense(operation, snapshot) {
-  if (operation.isTrial || operation.kind !== 'expense' || operation.amountMinor <= 0) return;
-  if (operation.date !== today()) return;
-  if (snapshot.carrotDays.some((record) => record.date === operation.date)) return;
-  const allowanceMinor = calculateDayAllowance(snapshot, operation.date);
-  snapshot.carrotDays.push({ date: operation.date, allowanceMinor, status: 'pending',
-    capturedAt: new Date().toISOString(), sourceOperationId: operation.id });
 }
 
 function settleCarrots(snapshot) {
@@ -511,7 +503,7 @@ function openQuickAdd({ operation = null, duplicate = false, trial = false } = {
     accountId: operation?.accountId || selectedAccount || data.accounts[0].id,
     toAccountId: operation?.toAccountId || data.accounts.find((account) => account.id !== (operation?.accountId || selectedAccount || data.accounts[0].id))?.id,
     categoryId: operation?.categoryId || null, contextTag: operation?.contextTag || 'Нужное',
-    note: operation?.note || '', isTrial: trial || (!duplicate && !!operation?.isTrial),
+    note: operation?.note || '', date: duplicate ? today() : operation?.date || today(), isTrial: trial || (!duplicate && !!operation?.isTrial),
   };
   openModal(renderQuickAdd(), 'quick');
   updateAmount();
@@ -524,6 +516,7 @@ function renderQuickAdd() {
     <div class="amount-display"><p class="amount-expression" id="entry-expression" hidden>0</p><p class="amount-value" id="entry-value" aria-live="off">0 <span>${escapeHTML(currencySymbol(data.settings.currency))}</span></p><button class="button-tertiary" data-action="clear-amount" hidden>Очистить</button></div>
     ${renderTemplates(true)}
     <div class="entry-selectors"><label class="select-field"><span id="entry-account-label">${draft.kind === 'transfer' ? 'Со счёта' : 'Счёт'}</span><select id="entry-account" aria-label="Счёт списания">${accountOptions(draft.accountId)}</select></label><label class="select-field" id="entry-category-field" ${draft.kind === 'transfer' ? 'hidden' : ''}><span>Категория</span><select id="entry-category" aria-label="Категория">${categoryOptions(draft.kind, draft.categoryId)}</select></label><label class="select-field" id="entry-transfer-field" ${draft.kind === 'transfer' ? '' : 'hidden'}><span>На счёт</span><select id="entry-destination" aria-label="Счёт зачисления">${accountOptions(draft.toAccountId)}</select></label></div>
+    <div class="entry-date"><button type="button" data-action="entry-date" data-id="today">Сегодня</button><button type="button" data-action="entry-date" data-id="yesterday">Вчера</button><label><span class="sr-only">Дата операции</span><input id="entry-date" type="date" max="${today()}" value="${escapeHTML(draft.date)}"></label></div>
     <div class="context-tags" id="entry-contexts" role="group" aria-label="Контекст траты" ${draft.kind === 'transfer' ? 'hidden' : ''}>${CONTEXTS.map((tag) => `<button class="context-chip ${draft.contextTag === tag ? 'is-selected' : ''}" data-action="entry-context" data-tag="${tag}" aria-pressed="${draft.contextTag === tag}">${tag}</button>`).join('')}</div>
     <label class="entry-note"><span class="sr-only">Заметка</span><input class="text-input" id="entry-note" type="text" maxlength="140" placeholder="Заметка, если хочется" value="${escapeHTML(draft.note)}" autocomplete="off"></label>
     <p class="error-message" id="entry-error" role="alert" hidden></p>${draft.isTrial ? '<p class="field-hint trial-note">Пробная: не влияет на деньги и морковки.</p>' : ''}
@@ -593,10 +586,11 @@ async function saveEntry() {
     const existing = entry.id ? structuredClone(data.operations.find((operation) => operation.id === entry.id)) : null;
     if (entry.id && !existing) throw new Error('Эта запись уже удалена в другой вкладке');
     if (existing && entry.operationRevision !== undefined && existing.revision !== entry.operationRevision) throw new Error('Запись изменилась в другой вкладке. Откройте её заново.');
-    const operation = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({ date: today(), tags: [] });
+    const date = validateEntryDate(entry.date || today(), today());
+    const operation = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({ date, tags: [] });
     Object.assign(operation, { kind: entry.kind, amountMinor, accountId: entry.accountId,
       categoryId: entry.kind === 'transfer' ? null : entry.categoryId,
-      contextTag: entry.kind === 'transfer' ? null : entry.contextTag, note: entry.note.trim(), isTrial: entry.isTrial });
+      contextTag: entry.kind === 'transfer' ? null : entry.contextTag, note: entry.note.trim(), isTrial: entry.isTrial, date });
     if (entry.kind === 'transfer') operation.toAccountId = entry.toAccountId;
     else delete operation.toAccountId;
     if (entry.kind !== 'expense') delete operation.occurrenceId;
@@ -604,9 +598,10 @@ async function saveEntry() {
     if (!data.accounts.some((account) => account.id === operation.accountId)) throw new Error('Выберите счёт');
     const before = metrics();
     await commitChange((candidate) => {
-      snapshotCarrotBeforeExpense(operation, candidate);
       if (existing && existing.occurrenceId !== operation.occurrenceId) setOccurrencePayment(candidate, existing, false);
       candidate.operations = existing ? candidate.operations.map((item) => item.id === operation.id ? operation : item) : [...candidate.operations, operation];
+      refreshCarrot(candidate, operation.date, today());
+      if (existing && existing.date !== operation.date) refreshCarrot(candidate, existing.date, today());
       setOccurrencePayment(candidate, operation, true);
       candidate.settings.onboardingComplete = true;
     });
@@ -668,6 +663,7 @@ function openCycleSettings() {
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
   const policy = pending || budget.policy;
   openModal(`${sheetHeader('Бюджет и цикл')}<form id="cycle-form" class="sheet-form cycle-form" novalidate><p class="sheet-intro">Текущий период: ${escapeHTML(shortDate(budget.start))} — ${escapeHTML(shortDate(addDays(budget.end, -1)))}. Изменения начнут действовать с ${escapeHTML(shortDate(budget.end))}.</p>${pending ? '<p class="field-hint">На следующий период уже есть план. Его можно изменить здесь.</p>' : ''}<div class="field-group"><label class="field-label" for="cycle-budget">Бюджет периода, ${escapeHTML(currencySymbol(data.settings.currency))}</label><input class="text-input" id="cycle-budget" name="budget" inputmode="decimal" autocomplete="off" value="${inputAmount(policy.baseBudgetMinor, data.settings.currency)}"></div><div class="field-group"><label class="field-label" for="cycle-kind">Расчётный цикл</label><select class="text-input" id="cycle-kind" name="kind"><option value="monthly" ${policy.kind !== 'fixedDays' ? 'selected' : ''}>Месяц с выбранного числа</option><option value="fixedDays" ${policy.kind === 'fixedDays' ? 'selected' : ''}>Определённое число дней</option></select></div><div class="field-group" id="cycle-monthly-field"><label class="field-label" for="cycle-month-day">День начала периода</label><input class="text-input" id="cycle-month-day" name="monthDay" type="number" inputmode="numeric" min="1" max="31" value="${policy.monthDay || 1}"><p class="field-hint">Для 29–31 числа в коротком месяце используем последний день.</p></div><div class="field-group" id="cycle-fixed-field"><label class="field-label" for="cycle-length">Дней в периоде</label><input class="text-input" id="cycle-length" name="lengthDays" type="number" inputmode="numeric" min="1" max="366" value="${policy.lengthDays || 14}"><p class="field-hint">Первый цикл начнётся ${escapeHTML(shortDate(budget.end))}.</p></div><label class="toggle-row"><span><strong>Переносить остаток и перерасход</strong><small>Экономия добавится к следующему бюджету, перерасход уменьшит его.</small></span><input type="checkbox" name="rolloverEnabled" ${policy.rolloverEnabled ? 'checked' : ''}></label><p class="cycle-preview" id="cycle-preview" role="status"></p><p class="error-message" id="cycle-error" role="alert" hidden></p><button class="button-primary" type="submit">Сохранить план</button></form>`, 'cycle');
+  document.querySelector('#cycle-form .cycle-preview').insertAdjacentHTML('beforebegin', `<label class="toggle-row"><span><strong>Применить бюджет к текущему периоду</strong><small>Дата начала и длина цикла изменятся со следующего периода.</small></span><input type="checkbox" name="applyCurrent" ${budget.baseBudget === 0 ? 'checked' : ''}></label>`);
   updateCyclePreview();
 }
 
@@ -796,7 +792,14 @@ const screens = createScreens({get:()=>data, commit:commitChange, render, money,
   stamp, today, budget:metrics, cycle:cycleForDate, modal:openModal, close:closeModal,
   toast:showToast, editTemplate, budgetAt:date=>calculateBudget(data,date), amount:value=>evaluateExpression(value,data.settings.currency),
   input:value=>inputAmount(value,data.settings.currency), header:sheetHeader,
-  storageLabel, success:()=>sound.play('success')
+  storageLabel, success:()=>sound.play('success'), reset: async mode => {
+    if (!['history','full'].includes(mode)) throw new Error('Неизвестный режим сброса');
+    await commitChange(candidate => {
+      if (mode === 'history') clearHistory(candidate, today());
+      else { const fresh = createData(); for (const key of Object.keys(candidate)) delete candidate[key]; Object.assign(candidate, fresh); }
+    }, { skipReconcile: true, fullReset: true });
+    if (mode === 'full') { onboardingStep = 1; selectedAccount = null; searchQuery = ''; location.hash = 'today'; }
+  }
 });
 document.addEventListener('change',event=>{void screens.file(event.target);});
 
@@ -834,7 +837,8 @@ document.addEventListener('click', async (event) => {
       catch (error) { sound.setEnabled(data.settings.soundEnabled !== false); throw error; }
       render(); view.querySelector('[data-action="toggle-sound"]')?.focus({ preventScroll: true });
       if (enabled) sound.play('select');
-    } else if (action === 'calculator-key') calculatorKey(button.dataset.key);
+    } else if (action === 'entry-date' && draft) { draft.date = id === 'yesterday' ? addDays(today(), -1) : today(); document.getElementById('entry-date').value = draft.date; }
+    else if (action === 'calculator-key') calculatorKey(button.dataset.key);
     else if (action === 'clear-amount' && draft) { draft.expression = ''; updateAmount(); }
     else if (action === 'entry-kind' && draft) {
       draft.kind = button.dataset.kind; draft.categoryId = null;
@@ -979,6 +983,7 @@ document.addEventListener('submit', async (event) => {
       const baseBudgetMinor = evaluateExpression(String(fields.get('budget')), data.settings.currency);
       if (baseBudgetMinor < 0) throw new Error('Бюджет не может быть отрицательным');
       await commitChange((candidate) => {
+        if (fields.has('applyCurrent')) applyCurrentBudget(candidate, today(), baseBudgetMinor);
         const existing = candidate.cyclePolicies.find((item) => item.effectiveFrom === policy.effectiveFrom);
         const next = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({});
         Object.assign(next, policy, { baseBudgetMinor });
@@ -1002,8 +1007,10 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('change', (event) => {
+  if (event.target.id === 'reset-ack') { const confirm = document.querySelector('[data-action="s4-reset-confirm"]'); if (confirm) confirm.disabled = !event.target.checked; }
   if (event.target.closest('#cycle-form')) updateCyclePreview();
   if (!draft) return;
+  if (event.target.id === 'entry-date') draft.date = event.target.value;
   if (event.target.id === 'entry-account') {
     draft.accountId = event.target.value;
     if (draft.kind === 'transfer' && draft.accountId === draft.toAccountId) {
@@ -1112,6 +1119,16 @@ async function bootstrap() {
     if (!location.hash || location.hash !== '#today') location.replace('#today');
     render();
     startPWA();
+    const query = new URLSearchParams(location.search);
+    if (query.get('quick') === '1' && data.settings.onboardingComplete) {
+      const value = query.get('amount'), note = query.get('note');
+      openQuickAdd();
+      if (value && value.length <= 96) { try { if (evaluateExpression(value, data.settings.currency) >= 0) draft.expression = value; } catch { } }
+      if (note) draft.note = note.slice(0, 140);
+      document.getElementById('entry-note').value = draft.note;
+      updateAmount();
+      history.replaceState(history.state, '', location.pathname + location.hash);
+    }
   } catch (error) {
     app.removeAttribute('inert'); app.removeAttribute('aria-busy');
     view.innerHTML = `<section class="screen"><div class="empty-state"><h1>Учёт не удалось открыть</h1><p>${escapeHTML(error.message || 'Попробуйте открыть приложение ещё раз.')}</p><button class="button-primary" data-action="retry-start">Попробовать снова</button></div></section>`;

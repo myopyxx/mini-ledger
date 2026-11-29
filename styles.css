@@ -352,6 +352,13 @@ a { color: var(--blue-text); text-decoration: none; }
 .sheet-controls, .sheet-keyboard { flex: 0 0 auto; }
 .quick-sheet[data-kind="quick"] { overflow: hidden; }
 .entry-note { display: block; margin-bottom: 6px; }
+.entry-date { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.entry-date button, .entry-date input { min-width: 0; min-height: 44px; border: 0; border-radius: 12px; padding: 8px; background: var(--sheet-control); color: var(--text-primary); font-size: .8125rem; }
+.entry-date label { flex: 1; min-width: 0; }
+.entry-date input { width: 100%; }
+.reset-form { display: flex; flex-direction: column; gap: 16px; }
+.reset-ack { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.reset-ack input { width: 22px; height: 22px; }
 .entry-note .text-input { min-height: 44px; padding-block: 11px; font-size: 1rem; }
 .amount-value > span { margin-left: 4px; font-size: 1.5rem; font-weight: 500; color: var(--text-secondary); }
 .amount-display > .button-tertiary { position: absolute; right: -4px; top: -4px; font-size: .8125rem; }

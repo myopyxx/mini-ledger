@@ -629,7 +629,7 @@ class LedgerStorage {
     const next = normalizeSnapshot(input);
     assert(Number.isSafeInteger(expectedRevision) && expectedRevision >= 0, 'Для записи нужна версия прочитанных данных.');
     if (expectedRevision !== this.revision) throw new StorageConflictError(this.revision);
-    if (this.snapshot && this.snapshot.settings.currency !== next.settings.currency && hasMoney(this.snapshot) && !options.restoringBackup) {
+    if (this.snapshot && this.snapshot.settings.currency !== next.settings.currency && hasMoney(this.snapshot) && !options.restoringBackup && !options.reset) {
       throw new StorageValidationError('Для смены валюты сохраните экспорт и начните новый пустой учёт.');
     }
     return this.withWriteLock(async () => {
@@ -680,11 +680,18 @@ class LedgerStorage {
       }
       if (!saved && this.mode === 'memory') {
         if (this.revision !== expectedRevision) throw new StorageConflictError(this.revision);
+        if (options.reset) throw new StorageValidationError('Не удалось сохранить сброс на устройстве. Данные не удалены из постоянного хранилища.');
       }
       this.snapshot = next;
       this.revision = nextRevision;
       this.lastSavedAt = new Date(this.clock()).toISOString();
-      if (this.mode === 'indexeddb') this.writeMirror(next);
+      if (this.mode === 'indexeddb' && !this.writeMirror(next) && options.reset) {
+        try { this.local?.removeItem(this.snapshotKey); } catch { this.issue = 'Не удалось удалить старую локальную копию.'; }
+      }
+      if (options.reset) {
+        try { this.local?.removeItem(this.recoveryKey); } catch { this.issue = 'Не удалось удалить старую резервную копию.'; }
+        try { this.session?.removeItem(this.legacyKey); this.legacyPending = false; } catch { }
+      }
       if (this.legacyPending && (this.mode === 'indexeddb' || this.mode === 'localStorage')) {
         try { this.session?.removeItem(this.legacyKey); this.legacyPending = false; } catch { }
       }
@@ -716,10 +723,10 @@ class LedgerStorage {
     });
   }
 
-  async save(snapshot, { expectedRevision = snapshot?.dataRevision ?? this.revision, recoveryBackup = false, restoringBackup = false } = {}) {
+  async save(snapshot, { expectedRevision = snapshot?.dataRevision ?? this.revision, recoveryBackup = false, restoringBackup = false, reset = false } = {}) {
     // Clone immediately: callers may continue editing their draft while this queues.
     const prepared = normalizeSnapshot(snapshot);
-    return this.enqueue(() => this.commit(prepared, expectedRevision, { recoveryBackup, restoringBackup }));
+    return this.enqueue(() => this.commit(prepared, expectedRevision, { recoveryBackup, restoringBackup, reset }));
   }
 
   mutate(updater, { expectedRevision = this.revision } = {}) {

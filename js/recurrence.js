@@ -31,7 +31,9 @@ export function reconcileRecurringOccurrences(data,today) {
   let changed=false;
   for(const rule of data.recurringRules||[]) {
     if(rule.active===false||rule.status==='paused'||rule.archivedAt) continue;
-    const start=rule.startDate||rule.anchorDate;
+    const rawStart=rule.startDate||rule.anchorDate;
+    const cutoff=data.meta?.recurringHistoryClearedThrough;
+    const start=cutoff && rawStart && rawStart<=cutoff ? addDays(cutoff,1) : rawStart;
     if(!start) continue;
     for(const dueDate of occurrences(rule,start,end)) {
       const key=`${rule.id}:${dueDate}`; if(known.has(key)) continue;

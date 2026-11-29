@@ -55,6 +55,34 @@ function seed() {
 
 function change(snapshot, note) { const next = structuredClone(snapshot); next.operations[0].note = note; return next; }
 
+test('full reset replaces durable data and removes recovery copy', async () => {
+  const environment = makeEnvironment({ indexedDB: IDBFactory ? new IDBFactory() : null });
+  const scope = '/storage-tests/full-reset/';
+  const storage = await openStorage({ scope, environment });
+  const initial = await storage.save(seed(), { expectedRevision: 0 });
+  environment.localStorage.setItem(`mini-ledger:${scope}:recovery:v1`, 'old sensitive data');
+  const fresh = seed(); fresh.operations = []; fresh.carrotDays = []; fresh.ozonCheckins = [];
+  fresh.settings.onboardingComplete = false; fresh.baseBudgetMinor = 0;
+  await storage.save(fresh, { expectedRevision: initial.revision, reset: true });
+  assert.equal(environment.localStorage.getItem(`mini-ledger:${scope}:recovery:v1`), null);
+  storage.close();
+  const reopened = await openStorage({ scope, environment });
+  const loaded = (await reopened.load()).data;
+  assert.equal(loaded.settings.onboardingComplete, false); assert.equal(loaded.operations.length, 0);
+  assert.equal(loaded.baseBudgetMinor, 0); reopened.close();
+});
+
+test('reset reports an error when durable storage cannot be updated', async () => {
+  const environment = makeEnvironment();
+  const storage = await openStorage({ scope: '/storage-tests/reset-quota/', environment });
+  const initial = await storage.save(seed(), { expectedRevision: 0 });
+  const fresh = seed(); fresh.operations = [];
+  environment.localStorage.denySnapshots = true;
+  await assert.rejects(storage.save(fresh, { expectedRevision: initial.revision, reset: true }), /сброс/);
+  assert.equal((await storage.load()).data.operations.length, 1);
+  storage.close();
+});
+
 test('normalization preserves legacy records, UUIDs, ordering and extension data', () => {
   const source = seed();
   const normalized = normalizeSnapshot(source);
