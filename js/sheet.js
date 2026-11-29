@@ -83,6 +83,18 @@ export function openSheet({
   } else {
     panel.append(content);
   }
+  // Group the final action buttons while preserving their containing form.
+  for (const form of panel.querySelectorAll('.sheet-form')) {
+    const actions = [];
+    let child = form.lastElementChild;
+    while (child?.matches('button')) { actions.unshift(child); child = child.previousElementSibling; }
+    if (actions.length) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'sheet-actions';
+      actions[0].before(wrapper);
+      wrapper.append(...actions);
+    }
+  }
   if (!panel.querySelector('#sheet-title')) {
     throw new TypeError('Sheet content must include a heading with id="sheet-title".');
   }
