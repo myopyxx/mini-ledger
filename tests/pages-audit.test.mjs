@@ -30,3 +30,12 @@ test('local font assets are precached and no external font URLs exist',()=>{
  const paths=[...new Set([...html.matchAll(/\.\/assets\/fonts\/[^"' )]+\.woff2/g),...css.matchAll(/\.\/assets\/fonts\/[^"' )]+\.woff2/g)].map(m=>m[0]))];
  assert.ok(paths.length>=2);for(const path of paths){assert.ok(existsSync(resolve(root,path)));assert.ok(sw.includes(`'${path}'`));}
 });
+test('recurring and goal date fields have WebKit width and alignment safeguards',()=>{
+ const css=read('styles.css'),screens=read('js/screens.js');
+ assert.match(css,/\.field-group\.date-field\s*\{[^}]*width:\s*100%[^}]*min-width:\s*0/);
+ assert.match(css,/input\[type="date"\]\.text-input\s*\{[^}]*display:\s*block[^}]*width:\s*100%[^}]*max-width:\s*100%[^}]*min-width:\s*0[^}]*box-sizing:\s*border-box[^}]*-webkit-appearance:\s*none[^}]*appearance:\s*none[^}]*text-align:\s*left/);
+ assert.match(css,/input\[type="date"\]\.text-input::?-webkit-date-and-time-value/);
+ assert.match(css,/::-webkit-date-and-time-value\s*\{[^}]*width:\s*100%[^}]*min-width:\s*0[^}]*text-align:\s*left/);
+ assert.match(screens,/key==='recurringRules'\?'0'/);
+ assert.match(screens,/field\('Целевая сумма','value',r\.targetMinor\?ctx\.input\(r\.targetMinor\):'','text','0'\)/);
+});
