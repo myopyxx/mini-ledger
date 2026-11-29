@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS Motion Physics"
+  short_description: "Responsive sheet physics and reduced motion"
+  default_prompt: "Use $ios-motion-physics to review and implement this expense tracker within its approved stage."

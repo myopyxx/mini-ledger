@@ -1,0 +1,4 @@
+interface:
+  display_name: "Apple Design"
+  short_description: "Apple-inspired visual hierarchy and materials"
+  default_prompt: "Use $apple-design to review and implement this expense tracker within its approved stage."

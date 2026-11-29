@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru" data-theme="system">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <meta name="description" content="Mini Ledger — спокойный взгляд на ежедневные расходы. Ваш бюджет, быстрые записи и личные данные на вашем устройстве.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Mini Ledger">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="color-scheme" content="light dark">
+    <title>Mini Ledger — расходы под контролем</title>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" href="./assets/icons/app.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" sizes="180x180">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./js/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#app-view">К содержимому</a>
+    <div id="app" class="app-shell">
+      <main id="app-view" class="app-view" tabindex="-1">
+        <div class="launch-state" role="status">
+          <svg class="launch-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="8" y="8" width="48" height="48" rx="16" fill="currentColor" opacity=".12"/>
+            <path d="M20 40V27m12 13V20m12 20V31" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+          <p>Открываем ваш Ledger</p>
+        </div>
+      </main>
+      <nav id="tab-bar" class="tab-bar" aria-label="Основные разделы">
+        <button class="tab-button tab-item is-active" type="button" data-tab="today" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 3h8a3 3 0 0 1 3 3v14l-3.5-2-3.5 2-3.5-2L5 20V6a3 3 0 0 1 3-3Z" fill="currentColor" opacity=".17"/>
+            <path d="M8 3h8a3 3 0 0 1 3 3v14l-3.5-2-3.5 2-3.5-2L5 20V6a3 3 0 0 1 3-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M9 8h6M9 12h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <span>Сегодня</span>
+        </button>
+        <button class="tab-button tab-item" type="button" data-tab="analytics"  aria-label="Аналитика">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M10 3.5a8.6 8.6 0 1 0 10.5 10.6H10V3.5Z" fill="currentColor" opacity=".16"/>
+            <path d="M10 3.5a8.6 8.6 0 1 0 10.5 10.6H10V3.5ZM14 2.8v7.3h7.3A8.2 8.2 0 0 0 14 2.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          </svg>
+          <span>Аналитика</span>
+        </button>
+        <button class="quick-add-button" type="button" data-action="open-quick-add" aria-label="Записать операцию">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button class="tab-button tab-item" type="button" data-tab="plan"  aria-label="План">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="5" width="16" height="16" rx="4" fill="currentColor" opacity=".14"/>
+            <rect x="4" y="5" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <span>План</span>
+        </button>
+        <button class="tab-button tab-item" type="button" data-tab="settings"  aria-label="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m9.4 3-.5 2a8 8 0 0 0-1.4.8l-2-.6-2.5 4.3L5 11a9 9 0 0 0 0 1.7l-2 1.5 2.5 4.3 2-.6a8 8 0 0 0 1.4.8l.5 2h5.1l.5-2a8 8 0 0 0 1.4-.8l2 .6 2.5-4.3-1.5-1.5a9 9 0 0 0 0-1.7l1.5-1.5-2.5-4.3-2 .6A8 8 0 0 0 15 5l-.5-2H9.4Z" fill="currentColor" opacity=".13"/>
+            <path d="m9.4 3-.5 2a8 8 0 0 0-1.4.8l-2-.6-2.5 4.3L5 11a9 9 0 0 0 0 1.7l-2 1.5 2.5 4.3 2-.6a8 8 0 0 0 1.4.8l.5 2h5.1l.5-2a8 8 0 0 0 1.4-.8l2 .6 2.5-4.3-1.5-1.5a9 9 0 0 0 0-1.7l1.5-1.5-2.5-4.3-2 .6A8 8 0 0 0 15 5l-.5-2H9.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/>
+          </svg>
+          <span>Настройки</span>
+        </button>
+      </nav>
+    </div>
+    <div id="modal-root"></div>
+    <div id="toast-root" role="status" aria-live="polite" aria-atomic="true"></div>
+    <noscript>
+      <div class="noscript-message">Для локального учета нужен JavaScript. Включите его в настройках Safari и обновите страницу.</div>
+    </noscript>
+  </body>
+</html>

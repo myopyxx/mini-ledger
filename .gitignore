@@ -1,0 +1,18 @@
+work/
+.DS_Store
+node_modules/
+*.log
+__pycache__/
+*.pyc
+
+# Local design kit (not part of the published site)
+/accessibility/
+/components/
+/content/
+/design-systems/
+/frameworks/
+/scripts/
+/taste/
+/tokens/
+/workflows/
+/AGENTS.md.bak

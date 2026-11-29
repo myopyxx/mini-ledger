@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mobile UX Compact"
+  short_description: "Thumb-friendly flows for a 375 by 812 viewport"
+  default_prompt: "Use $mobile-ux-compact to review and implement this expense tracker within its approved stage."

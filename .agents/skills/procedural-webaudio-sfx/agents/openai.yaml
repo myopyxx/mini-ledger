@@ -1,0 +1,4 @@
+interface:
+  display_name: "Procedural Web Audio SFX"
+  short_description: "Quiet procedural UI sound for iOS Safari"
+  default_prompt: "Use $procedural-webaudio-sfx to review and implement this expense tracker within its approved stage."

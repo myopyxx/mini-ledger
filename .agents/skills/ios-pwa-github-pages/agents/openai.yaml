@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS PWA and GitHub Pages"
+  short_description: "Offline iOS PWA and static subpath deployment"
+  default_prompt: "Use $ios-pwa-github-pages to review and implement this expense tracker within its approved stage."
