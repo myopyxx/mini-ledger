@@ -50,6 +50,28 @@ const fs = require('node:fs');
       for (const key of ['4', '5', '0', '+', '1', '2', '0']) await page.locator(`[data-action=calculator-key][data-key="${key}"]`).click();
       const filled = await page.locator('.sheet-body').evaluate(body => ({ scroll: body.scrollHeight, height: body.clientHeight }));
       assert.ok(filled.scroll <= filled.height + 1, `entered expression scrolls: ${JSON.stringify(filled)}`);
+      assert.equal(await page.locator('.sheet-body .template-rail').count(), 0);
+      assert.equal(await page.locator('#entry-contexts').textContent(), 'Нужное');
+      await page.locator('[data-action=cycle-context]').click();
+      assert.equal(await page.locator('#entry-contexts').textContent(), 'Импульс');
+      await page.locator('[data-kind=transfer][data-action=entry-kind]').click();
+      assert.equal(await page.locator('#entry-contexts').isVisible(), false);
+      await page.locator('[data-kind=expense][data-action=entry-kind]').click();
+      assert.equal(await page.locator('#entry-contexts').textContent(), 'Нужное');
+      await page.locator('[data-action=toggle-entry-note]').click();
+      assert.equal(await page.locator('#entry-note').isVisible(), true);
+      await page.locator('#entry-note').fill('Проверка');
+      await page.locator('[data-action=toggle-entry-note]').click();
+      assert.equal(await page.locator('#entry-note').inputValue(), 'Проверка');
+      const controls = await page.evaluate(() => {
+        const amount = document.querySelector('.amount-value');
+        const keys = [...document.querySelectorAll('.key')];
+        return { font: getComputedStyle(amount).fontSize, weight: getComputedStyle(amount).fontWeight,
+          clipped: [...document.querySelectorAll('.entry-meta, .entry-date, .entry-selectors')].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => `${el.className}:${el.scrollWidth}/${el.clientWidth}`),
+          transparent: getComputedStyle(keys[0]).backgroundColor, height: keys[0].getBoundingClientRect().height };
+      });
+      assert.equal(controls.font, '52px'); assert.equal(controls.weight, '700'); assert.deepEqual(controls.clipped, []);
+      assert.equal(controls.transparent, 'rgba(0, 0, 0, 0)'); assert.equal(controls.height, 54);
       await page.screenshot({ path: `work/screenshots/geometry-sheet-${theme}.png` });
       await page.locator('[data-action=close-sheet]').click(); await page.locator('.quick-sheet').waitFor({ state: 'detached' });
       await page.evaluate(() => { document.documentElement.style.removeProperty('--safe-top'); document.documentElement.style.removeProperty('--safe-bottom'); });

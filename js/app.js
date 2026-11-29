@@ -514,11 +514,10 @@ function renderQuickAdd() {
   return `${sheetHeader(draft.id ? 'Изменить запись' : draft.isTrial ? 'Пробная запись' : 'Новая запись')}
     <div class="sheet-body"><div class="entry-kind" role="group" aria-label="Тип операции">${[['expense', 'Расход'], ['income', 'Доход'], ['transfer', 'Перевод']].map(([kind, label]) => `<button data-action="entry-kind" data-kind="${kind}" class="${draft.kind === kind ? 'is-selected' : ''}" aria-pressed="${draft.kind === kind}">${label}</button>`).join('')}</div>
     <div class="amount-display"><p class="amount-expression" id="entry-expression" hidden>0</p><p class="amount-value" id="entry-value" aria-live="off">0 <span>${escapeHTML(currencySymbol(data.settings.currency))}</span></p><button class="button-tertiary" data-action="clear-amount" hidden>Очистить</button></div>
-    ${renderTemplates(true)}
     <div class="entry-selectors"><label class="select-field"><span id="entry-account-label">${draft.kind === 'transfer' ? 'Со счёта' : 'Счёт'}</span><select id="entry-account" aria-label="Счёт списания">${accountOptions(draft.accountId)}</select></label><label class="select-field" id="entry-category-field" ${draft.kind === 'transfer' ? 'hidden' : ''}><span>Категория</span><select id="entry-category" aria-label="Категория">${categoryOptions(draft.kind, draft.categoryId)}</select></label><label class="select-field" id="entry-transfer-field" ${draft.kind === 'transfer' ? '' : 'hidden'}><span>На счёт</span><select id="entry-destination" aria-label="Счёт зачисления">${accountOptions(draft.toAccountId)}</select></label></div>
     <div class="entry-date"><button type="button" data-action="entry-date" data-id="today">Сегодня</button><button type="button" data-action="entry-date" data-id="yesterday">Вчера</button><label><span class="sr-only">Дата операции</span><input id="entry-date" type="date" max="${today()}" value="${escapeHTML(draft.date)}"></label></div>
-    <div class="context-tags" id="entry-contexts" role="group" aria-label="Контекст траты" ${draft.kind === 'transfer' ? 'hidden' : ''}>${CONTEXTS.map((tag) => `<button class="context-chip ${draft.contextTag === tag ? 'is-selected' : ''}" data-action="entry-context" data-tag="${tag}" aria-pressed="${draft.contextTag === tag}">${tag}</button>`).join('')}</div>
-    <label class="entry-note"><span class="sr-only">Заметка</span><input class="text-input" id="entry-note" type="text" maxlength="140" placeholder="Заметка, если хочется" value="${escapeHTML(draft.note)}" autocomplete="off"></label>
+    <div class="entry-meta"><button type="button" class="entry-context" id="entry-contexts" data-action="cycle-context" aria-label="Контекст: ${escapeHTML(draft.contextTag || 'Нужное')}. Изменить" ${draft.kind === 'transfer' ? 'hidden' : ''}>${escapeHTML(draft.contextTag || 'Нужное')}</button><button type="button" class="entry-note-toggle" data-action="toggle-entry-note" aria-expanded="${!!draft.note}" aria-controls="entry-note-field">${draft.note ? 'Заметка' : '+ Заметка'}</button></div>
+    <label class="entry-note" id="entry-note-field" ${draft.note ? '' : 'hidden'}><span class="sr-only">Заметка</span><input class="text-input" id="entry-note" type="text" maxlength="140" placeholder="Заметка, если хочется" value="${escapeHTML(draft.note)}" autocomplete="off"></label>
     <p class="error-message" id="entry-error" role="alert" hidden></p>${draft.isTrial ? '<p class="field-hint trial-note">Пробная: не влияет на деньги и морковки.</p>' : ''}
     <div class="sheet-keyboard"><div class="keypad" role="group" aria-label="Калькулятор суммы">${keys.map(([label, key]) => `<button class="key ${['/', '*', '-', '+'].includes(key) ? 'key-operator' : key === 'backspace' ? 'key-delete' : ''}" data-action="calculator-key" data-key="${key}" aria-label="${escapeHTML(({ '/': 'Разделить', '*': 'Умножить', '-': 'Вычесть', '+': 'Сложить', '.': 'Десятичная запятая', backspace: 'Удалить последнюю цифру' })[key] || label)}">${label}</button>`).join('')}</div>
     <button class="button-primary sheet-save" data-action="save-entry" id="entry-save">${draft.isTrial ? 'Сохранить пробную' : draft.id ? 'Сохранить изменения' : 'Записать расход'}</button></div></div>`;
@@ -850,19 +849,21 @@ document.addEventListener('click', async (event) => {
       document.getElementById('entry-category-field').hidden = draft.kind === 'transfer';
       document.getElementById('entry-transfer-field').hidden = draft.kind !== 'transfer';
       document.getElementById('entry-contexts').hidden = draft.kind === 'transfer';
+      if (draft.kind !== 'transfer' && !draft.contextTag) draft.contextTag = 'Нужное';
+      if (draft.kind !== 'transfer') { const context = document.getElementById('entry-contexts'); context.textContent = draft.contextTag; context.setAttribute('aria-label', `Контекст: ${draft.contextTag}. Изменить`); }
       document.getElementById('entry-account-label').textContent = draft.kind === 'transfer' ? 'Со счёта' : 'Счёт';
       modalRoot.querySelector('#entry-category').innerHTML = categoryOptions(draft.kind, null);
-      modalRoot.querySelectorAll('[data-action="entry-context"]').forEach((item) => {
-        const selected = item.dataset.tag === draft.contextTag;
-        item.classList.toggle('is-selected', selected); item.setAttribute('aria-pressed', selected);
-      });
       updateAmount();
-    } else if (action === 'entry-context' && draft) {
-      draft.contextTag = draft.contextTag === button.dataset.tag ? null : button.dataset.tag;
-      modalRoot.querySelectorAll('[data-action="entry-context"]').forEach((item) => {
-        const selected = item.dataset.tag === draft.contextTag;
-        item.classList.toggle('is-selected', selected); item.setAttribute('aria-pressed', selected);
-      });
+    } else if (action === 'cycle-context' && draft) {
+      draft.contextTag = CONTEXTS[(CONTEXTS.indexOf(draft.contextTag) + 1) % CONTEXTS.length];
+      button.textContent = draft.contextTag;
+      button.setAttribute('aria-label', `Контекст: ${draft.contextTag}. Изменить`);
+    } else if (action === 'toggle-entry-note' && draft) {
+      const field = document.getElementById('entry-note-field');
+      field.hidden = !field.hidden;
+      button.setAttribute('aria-expanded', String(!field.hidden));
+      button.textContent = field.hidden ? '+ Заметка' : 'Заметка';
+      if (!field.hidden) document.getElementById('entry-note').focus({ preventScroll: true });
     } else if (action === 'save-entry') await saveEntry();
     else if (action === 'use-template') await useTemplate(id);
     else if (action === 'show-breakdown') showBreakdown();
@@ -1126,6 +1127,7 @@ async function bootstrap() {
       if (value && value.length <= 96) { try { if (evaluateExpression(value, data.settings.currency) >= 0) draft.expression = value; } catch { } }
       if (note) draft.note = note.slice(0, 140);
       document.getElementById('entry-note').value = draft.note;
+      if (draft.note) { document.getElementById('entry-note-field').hidden = false; const toggle = document.querySelector('[data-action="toggle-entry-note"]'); toggle.setAttribute('aria-expanded', 'true'); toggle.textContent = 'Заметка'; }
       updateAmount();
       history.replaceState(history.state, '', location.pathname + location.hash);
     }

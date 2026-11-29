@@ -650,23 +650,34 @@ a { color: var(--blue-text); text-decoration: none; }
 @keyframes chart-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .private-chart { animation: none; } }
 
-/* Fit the default entry controls in the Mini's safe area without shrinking taps. */
-.quick-sheet[data-kind="quick"] { padding-bottom: calc(8px + var(--safe-bottom)); }
+/* Quick entry: the amount leads; metadata stays above the calculator. */
+.quick-sheet[data-kind="quick"] { height: 92dvh; padding-bottom: max(16px, var(--safe-bottom)); }
 .quick-sheet[data-kind="quick"] .sheet-handle { margin-top: 6px; margin-bottom: 2px; }
 .quick-sheet[data-kind="quick"] .sheet-header { min-height: 44px; }
+.quick-sheet[data-kind="quick"] .sheet-body { display: flex; flex-direction: column; }
 .quick-sheet[data-kind="quick"] .entry-kind { margin: 0; }
-.quick-sheet[data-kind="quick"] .amount-display { padding: 0 4px 4px; }
+.quick-sheet[data-kind="quick"] .amount-display { display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; padding: 28px 4px 24px; }
 .quick-sheet[data-kind="quick"] .amount-expression { min-height: 20px; margin-bottom: 0; padding-inline: 64px; }
-.quick-sheet[data-kind="quick"] .amount-value { font-size: 2.5rem; line-height: 1.1; }
+.quick-sheet[data-kind="quick"] .amount-value { font-size: 52px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .quick-sheet[data-kind="quick"] .amount-display > .button-tertiary { top: -4px; }
-.quick-sheet[data-kind="quick"] .template-rail { padding: 0 16px; margin: 0 -16px 4px; }
-.quick-sheet[data-kind="quick"] .entry-selectors { margin-bottom: 4px; }
-.quick-sheet[data-kind="quick"] .select-field, .quick-sheet[data-kind="quick"] .select-field select { min-height: 48px; }
-.quick-sheet[data-kind="quick"] .select-field > span { top: 5px; }
-.quick-sheet[data-kind="quick"] .select-field select { padding-top: 19px; }
-.quick-sheet[data-kind="quick"] .context-tags { padding-bottom: 4px; }
-.quick-sheet[data-kind="quick"] .entry-note { margin-bottom: 4px; }
+.quick-sheet[data-kind="quick"] .entry-selectors { gap: 10px; margin-bottom: 0; }
+.quick-sheet[data-kind="quick"] .select-field, .quick-sheet[data-kind="quick"] .select-field select { min-height: 44px; border-radius: 14px; }
+.quick-sheet[data-kind="quick"] .select-field > span { top: 3px; font-size: .6875rem; }
+.quick-sheet[data-kind="quick"] .select-field select { padding-top: 17px; font-size: .875rem; }
+.quick-sheet[data-kind="quick"] .entry-date { margin: 0; }
+.quick-sheet[data-kind="quick"] .entry-date button, .quick-sheet[data-kind="quick"] .entry-date input { background: transparent; color: var(--text-secondary); }
+.entry-meta { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 10px; }
+.entry-context, .entry-note-toggle { min-height: 44px; padding: 8px 12px; border-radius: 14px; font-size: .875rem; font-weight: 550; }
+.entry-context { background: var(--blue-tint); color: var(--blue-text); }
+.entry-note-toggle { background: transparent; color: var(--blue-text); }
+.quick-sheet[data-kind="quick"] .entry-note { margin: 0 0 8px; }
+.quick-sheet[data-kind="quick"] .entry-note:not([hidden]) { animation: note-arrive 180ms var(--ease-ios); }
+@keyframes note-arrive { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .quick-sheet[data-kind="quick"] .entry-note { animation: none; } }
 .quick-sheet[data-kind="quick"] .entry-note .text-input { padding-block: 10px; line-height: 1.25; background: var(--sheet-control); }
-.quick-sheet[data-kind="quick"] .keypad { gap: 5px; padding: 0 0 6px; }
-.quick-sheet[data-kind="quick"] .key { min-height: 44px; font-size: 1.5rem; }
-.quick-sheet[data-kind="quick"] .sheet-save { min-height: 48px; }
+.quick-sheet[data-kind="quick"] .sheet-keyboard { margin-top: 16px; }
+.quick-sheet[data-kind="quick"] .keypad { gap: 2px 8px; padding: 0 0 16px; }
+.quick-sheet[data-kind="quick"] .key { height: 54px; min-height: 54px; border-radius: 16px; background: transparent; font-size: 26px; font-weight: 400; }
+.quick-sheet[data-kind="quick"] .key:active { background: var(--key-background); transform: scale(.94); }
+.quick-sheet[data-kind="quick"] .key-operator { justify-self: center; width: 54px; color: var(--blue); background: var(--blue-tint); }
+.quick-sheet[data-kind="quick"] .sheet-save { min-height: 54px; border-radius: 16px; }
