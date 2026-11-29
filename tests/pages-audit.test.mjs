@@ -24,3 +24,9 @@ test('manifest and entry page assets remain repository relative',()=>{
  assert.ok(read('.gitignore').split(/\r?\n/).includes('work/'));
  assert.ok(!read('index.html').includes('.design-rules'));
 });
+test('local font assets are precached and no external font URLs exist',()=>{
+ const html=read('index.html'),css=read('styles.css'),sw=read('sw.js').split('const SHELL_PATHS = [')[1].split('];')[0];
+ for(const file of [html,css]) assert.doesNotMatch(file,/googleapis|gstatic|https?:\/\//i);
+ const paths=[...new Set([...html.matchAll(/\.\/assets\/fonts\/[^"' )]+\.woff2/g),...css.matchAll(/\.\/assets\/fonts\/[^"' )]+\.woff2/g)].map(m=>m[0]))];
+ assert.ok(paths.length>=2);for(const path of paths){assert.ok(existsSync(resolve(root,path)));assert.ok(sw.includes(`'${path}'`));}
+});

@@ -1,7 +1,7 @@
 'use strict';
 
 // Change this value whenever a deploy changes a cached shell file.
-const CACHE_VERSION = 'stage-4.8';
+const CACHE_VERSION = 'stage-4.9';
 const APP_SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = `mini-ledger:${APP_SCOPE.pathname}:shell:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
@@ -11,6 +11,8 @@ const SHELL_PATHS = [
   './',
   './index.html',
   './styles.css',
+  './assets/fonts/golos-text.woff2',
+  './assets/fonts/jetbrains-mono.woff2',
   './manifest.json',
   './js/app.js',
   './js/micro.js',
