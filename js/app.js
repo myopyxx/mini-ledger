@@ -7,7 +7,7 @@ import { clearHistory, applyCurrentBudget, validateEntryDate, refreshCarrot } fr
 import { currencyDigits, currencySymbol, evaluateExpression, formatMoney, formatNumber, inputAmount } from './money.js';
 import { openStorage } from './storage.js';
 import { calculateBudget, accountBalance as calculateAccountBalance } from './budget.js';
-import { todayMoscow, cycleForDate, addDays } from './dates.js';
+import { todayMoscow, cycleForDate, addDays, daysBetween } from './dates.js';
 import { reconcileRecurringOccurrences } from './recurrence.js';
 import { openSheet } from './sheet.js';
 import { initPWA } from './pwa.js';
@@ -40,6 +40,7 @@ let draft = null;
 let filters = initialFilters();
 let filterDraft = null;
 let showAllTemplates = false;
+let templateSort = "manual";
 let onboardingStep = data.settings.budgetConfigured ? 2 : 1;
 let toastTimer = null;
 let undoAction = null;
@@ -436,9 +437,14 @@ function renderToday() {
 }
 
 function renderTemplates(inSheet) {
-  const templates = [...data.templates].sort((a, b) => a.sortOrder - b.sortOrder);
+  const templates = [...data.templates].sort((a,b) => {
+    if(templateSort==='name') return a.name.localeCompare(b.name,'ru');
+    if(templateSort==='price') return (b.amountMinor||0)-(a.amountMinor||0) || a.name.localeCompare(b.name,'ru');
+    if(templateSort==='frequency') { const count=t=>data.operations.filter(o=>!o.isTrial&&o.templateId===t.id).length; return count(b)-count(a) || a.sortOrder-b.sortOrder; }
+    return a.sortOrder-b.sortOrder;
+  });
   if (!templates.length) return `<button class="template-chip template-create" data-action="create-template">${icon('plus')} Создать шаблон</button>`;
-  return `<div class="quick-grid">${(showAllTemplates?templates:templates.slice(0,6)).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>${templates.length>6?`<button type="button" class="button-tertiary quick-more" data-action="toggle-templates" aria-expanded="${showAllTemplates}">${showAllTemplates?'Свернуть':`Показать все траты (${templates.length})`}</button>`:''}`;
+  return `<label class="quick-sort">Порядок <select aria-label="Сортировка быстрых трат" data-action="sort-templates"><option value="manual" ${templateSort==='manual'?'selected':''}>Свой</option><option value="name" ${templateSort==='name'?'selected':''}>По названию</option><option value="price" ${templateSort==='price'?'selected':''}>По цене ↓</option><option value="frequency" ${templateSort==='frequency'?'selected':''}>По частоте</option></select></label><div class="quick-grid">${(showAllTemplates?templates:templates.slice(0,6)).map(template=>`<button class="quick-tile" data-action="use-template" data-id="${template.id}" aria-label="${escapeHTML(template.name)}"><span class="template-icon">${icon(template.iconKey||'category')}</span><span>${escapeHTML(template.name)}</span><small>${tileMode(template)==='ask-amount'?'+':escapeHTML(money(template.amountMinor))}</small>${tileCount(data,template,today())?`<b>×${tileCount(data,template,today())}</b>`:''}</button>`).join('')}</div>${templates.length>6?`<button type="button" class="button-tertiary quick-more" data-action="toggle-templates" aria-expanded="${showAllTemplates}">${showAllTemplates?'Свернуть':`Показать все траты (${templates.length})`}</button>`:''}`;
 }
 
 function renderFilterChips() {
@@ -682,19 +688,29 @@ function openCycleSettings() {
   const pending = [...data.cyclePolicies].filter((policy) => policy.effectiveFrom > today())
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
   const policy = pending || budget.policy;
-  openModal(`${sheetHeader('Бюджет и цикл')}<form id="cycle-form" class="sheet-form cycle-form" novalidate><p class="sheet-intro">Текущий период: ${escapeHTML(shortDate(budget.start))} — ${escapeHTML(shortDate(addDays(budget.end, -1)))}. Изменения начнут действовать с ${escapeHTML(shortDate(budget.end))}.</p>${pending ? '<p class="field-hint">На следующий период уже есть план. Его можно изменить здесь.</p>' : ''}<div class="field-group"><label class="field-label" for="cycle-budget">Бюджет периода, ${escapeHTML(currencySymbol(data.settings.currency))}</label><input class="text-input" id="cycle-budget" name="budget" inputmode="decimal" autocomplete="off" value="${inputAmount(policy.baseBudgetMinor, data.settings.currency)}"></div><div class="field-group"><label class="field-label" for="cycle-kind">Расчётный цикл</label><select class="text-input" id="cycle-kind" name="kind"><option value="monthly" ${policy.kind !== 'fixedDays' ? 'selected' : ''}>Месяц с выбранного числа</option><option value="fixedDays" ${policy.kind === 'fixedDays' ? 'selected' : ''}>Определённое число дней</option></select></div><div class="field-group" id="cycle-monthly-field"><label class="field-label" for="cycle-month-day">День начала периода</label><input class="text-input" id="cycle-month-day" name="monthDay" type="number" inputmode="numeric" min="1" max="31" value="${policy.monthDay || 1}"><p class="field-hint">Для 29–31 числа в коротком месяце используем последний день.</p></div><div class="field-group" id="cycle-fixed-field"><label class="field-label" for="cycle-length">Дней в периоде</label><input class="text-input" id="cycle-length" name="lengthDays" type="number" inputmode="numeric" min="1" max="366" value="${policy.lengthDays || 14}"><p class="field-hint">Первый цикл начнётся ${escapeHTML(shortDate(budget.end))}.</p></div><label class="toggle-row"><span><strong>Переносить остаток и перерасход</strong><small>Экономия добавится к следующему бюджету, перерасход уменьшит его.</small></span><input type="checkbox" name="rolloverEnabled" ${policy.rolloverEnabled ? 'checked' : ''}></label><p class="cycle-preview" id="cycle-preview" role="status"></p><p class="error-message" id="cycle-error" role="alert" hidden></p><button class="button-primary" type="submit">Сохранить план</button></form>`, 'cycle');
-  document.querySelector('#cycle-form .cycle-preview').insertAdjacentHTML('beforebegin', `<label class="toggle-row"><span><strong>Применить бюджет к текущему периоду</strong><small>Дата начала и длина цикла изменятся со следующего периода.</small></span><input type="checkbox" name="applyCurrent" ${budget.baseBudget === 0 ? 'checked' : ''}></label>`);
+  openModal(`${sheetHeader('Бюджет и цикл')}<form id="cycle-form" class="sheet-form cycle-form" novalidate><p class="sheet-intro">Текущий период: ${escapeHTML(shortDate(budget.start))} — ${escapeHTML(shortDate(addDays(budget.end, -1)))}. Обычный цикл изменится со следующего периода, свои даты применятся сразу.</p>${pending ? '<p class="field-hint">На следующий период уже есть план. Его можно изменить здесь.</p>' : ''}<div class="field-group"><label class="field-label" for="cycle-budget">Бюджет периода, ${escapeHTML(currencySymbol(data.settings.currency))}</label><input class="text-input" id="cycle-budget" name="budget" inputmode="decimal" autocomplete="off" value="${inputAmount(policy.baseBudgetMinor, data.settings.currency)}"></div><div class="field-group"><label class="field-label" for="cycle-kind">Расчётный цикл</label><select class="text-input" id="cycle-kind" name="kind"><option value="monthly" ${policy.kind !== 'fixedDays' ? 'selected' : ''}>Месяц с выбранного числа</option><option value="fixedDays" ${policy.kind === 'fixedDays' ? 'selected' : ''}>Определённое число дней</option></select></div><div class="field-group" id="cycle-monthly-field"><label class="field-label" for="cycle-month-day">День начала периода</label><input class="text-input" id="cycle-month-day" name="monthDay" type="number" inputmode="numeric" min="1" max="31" value="${policy.monthDay || 1}"><p class="field-hint">Для 29–31 числа в коротком месяце используем последний день.</p></div><div class="field-group" id="cycle-fixed-field"><label class="field-label" for="cycle-length">Дней в периоде</label><input class="text-input" id="cycle-length" name="lengthDays" type="number" inputmode="numeric" min="1" max="366" value="${policy.lengthDays || 14}"><p class="field-hint">Первый цикл начнётся ${escapeHTML(shortDate(budget.end))}.</p></div><label class="toggle-row"><span><strong>Переносить остаток и перерасход</strong><small>Экономия добавится к следующему бюджету, перерасход уменьшит его.</small></span><input type="checkbox" name="rolloverEnabled" ${policy.rolloverEnabled ? 'checked' : ''}></label><p class="cycle-preview" id="cycle-preview" role="status"></p><p class="error-message" id="cycle-error" role="alert" hidden></p><button class="button-primary" type="submit">Сохранить план</button></form>`, 'cycle');
+  const kindSelect=document.getElementById('cycle-kind');
+  kindSelect.insertAdjacentHTML('beforeend', '<option value="dateRange">Свои даты</option>');
+  document.getElementById('cycle-fixed-field').insertAdjacentHTML('afterend', `<div id="cycle-range-field" class="cycle-range" hidden><label class="field-group date-field">С какого числа<input class="text-input" type="date" name="rangeStart" value="${budget.start}"></label><label class="field-group date-field">По какое число включительно<input class="text-input" type="date" name="rangeEnd" value="${addDays(budget.end,-1)}"></label><p class="field-hint">Период должен включать сегодня. Затем повторится с той же длиной.</p></div>`);
+  document.querySelector('#cycle-form .cycle-preview').insertAdjacentHTML('beforebegin', `<label class="toggle-row"><span><strong>Применить бюджет к текущему периоду</strong><small>Для своих дат бюджет применяется к выбранному периоду сразу.</small></span><input type="checkbox" name="applyCurrent" ${budget.baseBudget === 0 ? 'checked' : ''}></label>`);
   updateCyclePreview();
 }
 
 function readCycleForm(form) {
   const fields = new FormData(form);
   const kind = String(fields.get('kind'));
-  if (!['monthly', 'fixedDays'].includes(kind)) throw new Error('Выберите тип цикла');
+  if (!['monthly', 'fixedDays', 'dateRange'].includes(kind)) throw new Error('Выберите тип цикла');
   const monthDay = Number(fields.get('monthDay'));
   const lengthDays = Number(fields.get('lengthDays'));
   if (kind === 'monthly' && (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31)) throw new Error('Укажите число от 1 до 31');
   if (kind === 'fixedDays' && (!Number.isInteger(lengthDays) || lengthDays < 1 || lengthDays > 366)) throw new Error('Укажите от 1 до 366 дней');
+  if (kind === 'dateRange') {
+    const start=String(fields.get('rangeStart')||''), end=String(fields.get('rangeEnd')||'');
+    let length; try { length=daysBetween(start,end)+1; } catch { throw new Error('Выберите обе даты'); }
+    if(length<1 || length>366) throw new Error('Период должен составлять от 1 до 366 дней');
+    if(start>today() || end<today()) throw new Error('Выберите период, включающий сегодня');
+    return {kind:'fixedDays',monthDay:1,lengthDays:length,anchorDate:start,effectiveFrom:start,rolloverEnabled:fields.has('rolloverEnabled')};
+  }
   const effectiveFrom = metrics().end;
   return { kind, monthDay: kind === 'monthly' ? monthDay : 1,
     lengthDays: kind === 'fixedDays' ? lengthDays : 14,
@@ -705,13 +721,15 @@ function updateCyclePreview() {
   const form = document.getElementById('cycle-form');
   if (!form) return;
   const fixed = form.elements.kind.value === 'fixedDays';
-  document.getElementById('cycle-monthly-field').hidden = fixed;
+  const range = form.elements.kind.value === 'dateRange';
+  document.getElementById('cycle-monthly-field').hidden = fixed || range;
   document.getElementById('cycle-fixed-field').hidden = !fixed;
+  document.getElementById('cycle-range-field').hidden = !range;
   const preview = document.getElementById('cycle-preview');
   try {
     const policy = readCycleForm(form);
     const first = cycleForDate(policy.effectiveFrom, policy);
-    const text = `Первый период: ${shortDate(policy.effectiveFrom)} — ${shortDate(addDays(first.end, -1))}.${fixed ? '' : ' Затем — каждый месяц с выбранного числа.'}`;
+    const text = `Первый период: ${shortDate(policy.effectiveFrom)} — ${shortDate(addDays(first.end, -1))} ${range ? 'Затем повторяется с той же длиной.' : fixed ? '' : 'Затем — каждый месяц с выбранного числа.'}`;
     if (preview.textContent !== text) preview.textContent = text;
   } catch (error) { preview.textContent = error.message; }
 }
@@ -1026,7 +1044,7 @@ document.addEventListener('submit', async (event) => {
       const baseBudgetMinor = evaluateExpression(String(fields.get('budget')), data.settings.currency);
       if (baseBudgetMinor < 0) throw new Error('Бюджет не может быть отрицательным');
       await commitChange((candidate) => {
-        if (fields.has('applyCurrent')) applyCurrentBudget(candidate, today(), baseBudgetMinor);
+        if (fields.has('applyCurrent') && fields.get('kind') !== 'dateRange') applyCurrentBudget(candidate, today(), baseBudgetMinor);
         const existing = candidate.cyclePolicies.find((item) => item.effectiveFrom === policy.effectiveFrom);
         const next = existing ? { ...existing, updatedAt: new Date().toISOString(), revision: existing.revision + 1 } : stamp({});
         Object.assign(next, policy, { baseBudgetMinor });
@@ -1051,6 +1069,7 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('change', (event) => {
+  if (event.target.matches('[data-action=sort-templates]')) { templateSort=event.target.value; render(); return; }
   if (event.target.id === 'reset-ack') { const confirm = document.querySelector('[data-action="s4-reset-confirm"]'); if (confirm) confirm.disabled = !event.target.checked; }
   if (event.target.closest('#cycle-form')) updateCyclePreview();
   if (!draft) return;

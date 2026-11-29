@@ -252,6 +252,8 @@ a { color: var(--blue-text); text-decoration: none; }
 .account-card.tint-indigo .account-icon, .template-icon.tint-indigo { color: var(--indigo-text); }
 .template-rail { display: flex; gap: 8px; padding: 2px 0 6px; overflow-x: auto; scrollbar-width: none; }
 .quick-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.quick-sort { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; color: var(--text-secondary); font-size: .8125rem; }
+.quick-sort select { min-width: 0; max-width: 75%; min-height: 44px; padding: 8px 12px; border: .5px solid var(--card-border); border-radius: 12px; color: var(--text-primary); background: var(--surface); }
 .quick-more { display: block; margin: 12px auto 0; min-height: 44px; }
 .quick-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 100px; padding: 12px; border-radius: 18px; background: var(--surface); color: var(--text-primary); text-align: left; }
 .quick-tile > span:not(.template-icon) { font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -517,7 +519,9 @@ input[type="date"].text-input::-webkit-date-and-time-value { width: 100%; min-wi
 .launch-state p { color: var(--text-secondary); }
 .noscript-message { position: fixed; z-index: 90; inset: 20px 16px auto; padding: 20px; max-width: 358px; margin-inline: auto; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-sheet); font-size: 1rem; line-height: 1.5; }
 
-.dashboard-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; margin: -10px -4px 2px; }
+.dashboard-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
+.accounts-section { margin-bottom: 16px; }
+.cycle-range { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .dashboard-tools .button-tertiary { padding-inline: 8px; font-size: .875rem; }
 .dashboard-tools [data-action="toggle-sound"][aria-pressed="false"] { color: var(--text-secondary); }
 .cycle-caption { margin: 0 4px 24px; color: var(--text-secondary); font-size: .8125rem; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
