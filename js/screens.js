@@ -1,32 +1,97 @@
 import { forecastRecurring, removeRecurringRule } from './recurrence.js';
-import { analyze,goalProgress,impulseInsight } from './insights.js';
-import { exportJSON,importJSON,exportCSV } from './backup.js';
-import { addDays,daysBetween } from './dates.js';
+import { analyze, goalProgress, impulseInsight } from './insights.js';
+import { exportJSON, importJSON, exportCSV } from './backup.js';
+import { addDays, daysBetween } from './dates.js';
+
 export function createScreens(ctx) {
- const {get,commit,render,money,esc,stamp,today,budget,modal,close,toast,amount}=ctx;
+ const {get,commit,render,money,esc,stamp,today,budget,modal,close,toast,amount,icon}=ctx;
  let offset=0,monthOffset=0,selectedDay=null;
  const button=(label,action,id='',className='button-secondary')=>`<button type="button" class="${className}" data-action="s4-${action}" data-id="${esc(id)}">${esc(label)}</button>`;
- const heading=t=>`<header class="page-header"><h1>${t}</h1>${button(get().settings.privacyEnabled?'Показать суммы':'Скрыть суммы','privacy')}</header>`;
+ const heading=title=>`<header class="page-header"><h1>${title}</h1><div class="header-actions"><button type="button" class="icon-button" data-action="toggle-privacy" aria-pressed="${get().settings.privacyEnabled}" aria-label="${get().settings.privacyEnabled?'Показать суммы':'Скрыть суммы'}">${icon(get().settings.privacyEnabled?'eyeOff':'eye')}</button></div></header>`;
  const compact=n=>{const v=n/(10**get().settings.currencyDigits);return v<1000?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(v):new Intl.NumberFormat('ru-RU',{maximumFractionDigits:v<10000?1:0}).format(v/1000)+'к';};
  let pendingImport=null;
- const confirmSheet=(title,description,action,id='')=>modal(`${ctx.header(title)}<div class="sheet-form"><p>${esc(description)}</p>${button('Подтвердить',action,id,action==='pay-confirm'?'button-primary':'button-destructive')}<button class="button-secondary" data-action="close-sheet">Отмена</button></div>`,'confirm');
- const card=(title,body)=>`<section class="detail-card"><h2>${title}</h2>${body}</section>`;
- const monthLabel=d=>{const label=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(d+'T12:00:00Z'));return label.charAt(0).toLocaleUpperCase('ru-RU')+label.slice(1).replace(/\s*г\.$/,'');};
- const dateLabel=d=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',year:'numeric'}).format(new Date(d+'T09:00:00Z'));
- const list=rows=>rows.length?rows.map(o=>`<div class="detail-row"><span>${o.kind==='transfer'?'T · ':o.occurrenceId?'R · ':''}${esc(o.note||get().categories.find(c=>c.id===o.categoryId)?.name||'Без категории')}<small>${esc(o.date)} · ${esc(get().accounts.find(a=>a.id===o.accountId)?.name)}</small></span><strong class="private-money">${esc(money(o.amountMinor))}</strong></div>`).join(''):'<p class="field-hint">Здесь пока нет операций.</p>';
+ const confirmSheet=(title,description,action,id='')=>modal(`${ctx.header(title)}<div class="sheet-form"><p>${esc(description)}</p>${button('Подтвердить',action,id,action==='pay-confirm'?'button-primary':'button-destructive')}<button type="button" class="button-secondary" data-action="close-sheet">Отмена</button></div>`,'confirm');
+ const card=(title,body,action='',className='')=>`<section class="detail-card ${className}"><div class="detail-card-heading"><h2>${title}</h2>${action}</div>${body}</section>`;
+ const monthLabel=date=>{
+   const parts=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',month:'long',year:'numeric'}).formatToParts(new Date(date+'T09:00:00Z'));
+   const month=parts.find(p=>p.type==='month').value;
+   return `${month.charAt(0).toLocaleUpperCase('ru-RU')}${month.slice(1)} ${parts.find(p=>p.type==='year').value}`;
+ };
+ const dateLabel=date=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',year:'numeric'}).format(new Date(date+'T09:00:00Z'));
+ const shortDate=date=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'}).format(new Date(date+'T09:00:00Z'));
+ const list=rows=>rows.length?rows.map(o=>`<div class="detail-row operation-summary"><span>${o.kind==='transfer'?'T · ':o.occurrenceId?'R · ':''}${esc(o.note||get().categories.find(c=>c.id===o.categoryId)?.name||'Без категории')}<small>${esc(o.date)} · ${esc(get().accounts.find(a=>a.id===o.accountId)?.name)}</small></span><strong class="private-money">${esc(money(o.amountMinor))}</strong></div>`).join(''):'<p class="card-caption">Здесь пока нет операций.</p>';
+ const addButton=(key,label)=>`<button type="button" class="button-tertiary card-add" data-action="s4-edit" data-id="${key}:" aria-label="${esc(label)}"><span aria-hidden="true">+</span> Добавить</button>`;
+
  function analytics() {
-  const d=get(), current=budget(), end=offset===0?current.end:current.start, start=offset===0?current.start:ctx.cycle(addDays(current.start,-1),d.settings.cycle).start;
-  const a=analyze(d,start,end), prior=analyze(d,ctx.cycle(addDays(start,-1),d.settings.cycle).start,start), hidden=d.settings.privacyEnabled;
-  const palette=['#0A84FF','#30D158','#FF9F0A','#FF453A','#BF5AF2','#64D2FF'];let cursor=0;
-  const segments=a.categories.map(([id,sum],i)=>{const length=a.total?sum/a.total*251.327:0;const s=`<circle cx="50" cy="50" r="40" fill="none" stroke="${palette[i%6]}" stroke-width="12" stroke-dasharray="${length} 251.327" stroke-dashoffset="${-cursor}"/>`;cursor+=length;return s;}).join('');
-  const now=today(), md=new Date(now+'T09:00:00Z');md.setUTCMonth(md.getUTCMonth()+monthOffset,1);const first=`${md.getUTCFullYear()}-${String(md.getUTCMonth()+1).padStart(2,'0')}-01`, count=new Date(Date.UTC(md.getUTCFullYear(),md.getUTCMonth()+1,0)).getUTCDate(), pad=(new Date(first+'T09:00:00Z').getUTCDay()+6)%7;
-  const daily=Array.from({length:count},(_,i)=>{const date=addDays(first,i), rows=d.operations.filter(o=>o.date===date&&!o.isTrial), exp=rows.filter(o=>o.kind==='expense').reduce((s,o)=>s+o.amountMinor,0),inc=rows.filter(o=>o.kind==='income').reduce((s,o)=>s+o.amountMinor,0);return {date,exp,inc};});const max=Math.max(1,...daily.map(x=>x.exp));
-  let insight=impulseInsight(a,prior);
-  if(hidden)insight='Суммы и финансовая статистика скрыты.';
-  return heading('Аналитика')+`<div class="detail-row">${[0,-1].map((n)=>`<button type="button" class="button-secondary ${offset===n?'is-selected':''}" aria-pressed="${offset===n}" data-action="s4-period" data-id="${n}">${n===0?'Текущий':'Прошлый'}</button>`).join('')}</div><p>${dateLabel(start)} — ${dateLabel(addDays(end,-1))}</p>`+card('Структура трат',`<div class="private-chart" ${hidden?'hidden':''}><svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Структура расходов"><circle cx="50" cy="50" r="40" fill="none" stroke="var(--text-secondary)" stroke-width="12"/>${segments}</svg></div><strong class="private-money">${esc(money(a.total))}</strong>${a.categories.map(([id,sum],i)=>{const cat=d.categories.find(c=>c.id===id), limit=d.categoryBudgets.find(b=>b.categoryId===id&&b.policyId===(offset===0?current.policy.id:ctx.budgetAt(addDays(current.start,-1)).policy.id))?.limitMinor||0,ratio=limit?sum/limit:0;return `<div class="category-budget"><div class="detail-row"><span><i class="legend-dot" style="background:${palette[i%6]}" aria-hidden="true"></i>${esc(cat?.name||'Без категории')}</span><strong class="private-money">${esc(money(sum))}${limit?' / '+esc(money(limit)):''}</strong></div>${limit?`<div class="pace-track private-chart" ${hidden?'hidden':''}><i style="transform:scaleX(${Math.min(1,ratio)});background:${ratio>1?'#FF453A':offset===0&&ratio>current.pace?'#FF9F0A':'#0A84FF'}"></i>${offset===0?`<b style="left:${Math.min(100,current.pace*100)}%">▾</b>`:''}</div>`:'<p class="field-hint">Лимит можно задать в настройках категории.</p>'}</div>`;}).join('')}`)+card('Ваш ритм',`<p>${hidden?'Доля скрыта':`Импульсивные покупки: ${Math.round(a.share*100)}% расходов`}</p><p>${insight}</p>`)+card('Календарь',`<div class="detail-row">${button('Назад','month','-1')}<strong>${monthLabel(first)}</strong>${button('Вперёд','month','1')}</div><div class="heatmap">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>`<span>${x}</span>`).join('')}${'<span></span>'.repeat(pad)}${daily.map((x,i)=>`<button class="heat-day" data-action="s4-day" data-id="${x.date}" style="background:rgba(255,149,0,${hidden?0:x.exp/max*.32})"><span>${i+1}</span><small class="private-money">${hidden?'••':x.exp?esc(compact(x.exp)):''}</small><small class="private-money">${!hidden&&x.inc?'+'+esc(compact(x.inc)):''}</small></button>`).join('')}</div>${selectedDay?`<h3>${dateLabel(selectedDay)}</h3>${list(d.operations.filter(o=>o.date===selectedDay))}`:'<p class="field-hint">Нажмите на день, чтобы увидеть операции.</p>'}`);
+   const d=get(),current=budget();
+   const period=offset===0?current:ctx.budgetAt(addDays(current.start,-1));
+   const {start,end}=period;
+   const previousPeriod=ctx.budgetAt(addDays(start,-1));
+   const a=analyze(d,start,end),prior=analyze(d,previousPeriod.start,start),hidden=d.settings.privacyEnabled;
+   const palette=['var(--blue)','var(--mint)','var(--amber)','var(--coral)','var(--indigo-text)','var(--text-secondary)'];
+   let cursor=0;
+   const segments=hidden?'':a.categories.map(([id,sum],i)=>{
+     const length=a.total?sum/a.total*251.327:0;
+     const segment=`<circle cx="50" cy="50" r="40" fill="none" stroke="${palette[i%palette.length]}" stroke-width="10" stroke-dasharray="${length} 251.327" stroke-dashoffset="${-cursor}"/>`;
+     cursor+=length;
+     return segment;
+   }).join('');
+   const now=today(),md=new Date(now+'T09:00:00Z');
+   md.setUTCMonth(md.getUTCMonth()+monthOffset,1);
+   const first=`${md.getUTCFullYear()}-${String(md.getUTCMonth()+1).padStart(2,'0')}-01`;
+   const count=new Date(Date.UTC(md.getUTCFullYear(),md.getUTCMonth()+1,0)).getUTCDate();
+   const pad=(new Date(first+'T09:00:00Z').getUTCDay()+6)%7;
+   const daily=Array.from({length:count},(_,i)=>{
+     const date=addDays(first,i),rows=d.operations.filter(o=>o.date===date&&!o.isTrial);
+     return {date,exp:rows.filter(o=>o.kind==='expense').reduce((sum,o)=>sum+o.amountMinor,0),inc:rows.filter(o=>o.kind==='income').reduce((sum,o)=>sum+o.amountMinor,0)};
+   });
+   const max=Math.max(1,...daily.map(x=>x.exp));
+   const insight=hidden?'Суммы и финансовая статистика скрыты.':impulseInsight(a,prior);
+   const categoryList=a.categories.map(([id,sum],i)=>{
+     const cat=d.categories.find(c=>c.id===id);
+     const limit=d.categoryBudgets.find(b=>b.categoryId===id&&b.policyId===period.policy.id)?.limitMinor||0;
+     const ratio=limit?sum/limit:0;
+     const color=ratio>1?'var(--coral)':offset===0&&ratio>current.pace?'var(--amber)':'var(--blue)';
+     return `<div class="category-budget"><div class="detail-row"><span class="category-legend"><i class="legend-dot" style="background:${palette[i%palette.length]}" aria-hidden="true"></i>${esc(cat?.name||'Без категории')}</span><strong class="private-money">${esc(money(sum))}</strong></div>${limit?`<div class="pace-track private-chart" ${hidden?'hidden':''}><i style="transform:scaleX(${Math.min(1,ratio)});background:${color}"></i>${offset===0?`<b style="left:${Math.min(100,current.pace*100)}%" aria-hidden="true">▾</b>`:''}</div><p class="category-limit private-money">Лимит ${esc(money(limit))}</p>`:''}</div>`;
+   }).join('');
+   return heading('Аналитика')+
+     `<div class="entry-kind period-control" role="group" aria-label="Период аналитики">${[0,-1].map(n=>`<button type="button" class="${offset===n?'is-selected':''}" aria-pressed="${offset===n}" data-action="s4-period" data-id="${n}">${n===0?'Текущий':'Прошлый'}</button>`).join('')}</div><p class="period-caption">${shortDate(start)} — ${shortDate(addDays(end,-1))}</p>`+
+     card('Структура трат',`<div class="spending-ring"><svg class="donut" viewBox="0 0 100 100" aria-hidden="true"><circle class="donut-track" cx="50" cy="50" r="40" fill="none" stroke-width="${!a.total||hidden?5:10}"/>${segments}</svg><div class="donut-center"><span>Всего</span><strong class="private-money" aria-label="${esc(money(a.total))}">${hidden?'••••':esc(money(a.total))}</strong></div></div>${categoryList||'<p class="card-caption chart-empty">Пока нет расходов за этот период.</p>'}`)+
+     card('Ваш ритм',`<p class="impulse-share">${hidden?'Доля скрыта':`Импульсивные покупки <strong>${Math.round(a.share*100)}%</strong>`}</p><p class="card-caption">${insight}</p>`)+
+     card('Календарь',`<div class="calendar-heading"><button type="button" class="icon-button calendar-arrow" data-action="s4-month" data-id="-1" aria-label="Предыдущий месяц">${icon('chevronLeft')}</button><h3>${monthLabel(first)}</h3><button type="button" class="icon-button calendar-arrow" data-action="s4-month" data-id="1" aria-label="Следующий месяц">${icon('chevronRight')}</button></div><div class="heatmap">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(day=>`<span class="weekday">${day}</span>`).join('')}${'<span aria-hidden="true"></span>'.repeat(pad)}${daily.map((x,i)=>`<button type="button" class="heat-day ${x.date===now?'is-today':''} ${x.date===selectedDay?'is-selected':''}" data-action="s4-day" data-id="${x.date}" aria-label="${esc(dateLabel(x.date))}${x.date===now?', сегодня':''}" aria-pressed="${x.date===selectedDay}" ${x.date===now?'aria-current="date"':''} style="--day-heat:${hidden?0:x.exp/max*.25}"><span class="day-number">${i+1}</span>${x.exp||x.inc?`<span class="day-totals"><small class="private-money">${hidden?'••':x.exp?esc(compact(x.exp)):''}</small>${x.inc?`<small class="private-money day-income">${hidden?'••':'+'+esc(compact(x.inc))}</small>`:''}</span>`:''}</button>`).join('')}</div>${selectedDay?`<div class="calendar-detail"><h3>${shortDate(selectedDay)}</h3>${list(d.operations.filter(o=>o.date===selectedDay))}</div>`:'<p class="card-caption calendar-hint">Нажмите на день, чтобы увидеть операции.</p>'}`,'','calendar-card');
  }
- function plan(){const d=get();return heading('План')+card('Регулярные платежи',button('Добавить платёж','edit','recurringRules:')+(!d.recurringRules.some(r=>!r.archivedAt&&r.active!==false)?'<p>Добавьте подписки и обязательные платежи — зарезервируем их в бюджете.</p>':'')+d.recurringRules.filter(r=>!r.archivedAt&&r.active!==false).map(r=>`<div class="detail-row"><span>R · ${esc(r.name)}<small>${forecastRecurring(r,today())?dateLabel(forecastRecurring(r,today())):'Нет будущих списаний'}</small><small class="private-money">${esc(money(r.amountMinor))}</small></span>${button('Изменить','edit','recurringRules:'+r.id)}</div>`).join('')+d.recurringOccurrences.filter(o=>o.status==='reserved').sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(o=>`<div class="detail-row"><span>R · ${esc(o.name)}<small>${dateLabel(o.dueDate)}${daysBetween(today(),o.dueDate)<=3?' · Скоро списание':''}</small></span><strong class="private-money">${esc(money(o.amountMinor))}</strong>${button('Оплатить','pay',o.id)}</div>`).join(''))+card('Копилки',button('Новая цель','edit','goals:')+(!d.goals.length?'<p>На что хочется накопить? Начните с одной цели.</p>':'')+d.goals.map(g=>{const p=goalProgress(d,g,today());return `<div class="goal"><h3>${esc(g.name)}</h3><p class="private-money">${esc(money(p.saved))} из ${esc(money(g.targetMinor))}</p><div class="pace-track private-chart" ${d.settings.privacyEnabled?'hidden':''}><i style="transform:scaleX(${p.progress})"></i></div><p>К ${dateLabel(g.targetDate)}</p><p class="private-money">${p.left?'По '+esc(money(p.weekly))+' в неделю':'Цель достигнута'}</p><div class="detail-row">${button('Пополнить','fund',g.id)}${button('Изменить','edit','goals:'+g.id)}</div></div>`;}).join(''));}
- function settings(){const d=get(),last=d.meta.lastBackupAt,old=!last||Date.now()-new Date(last).getTime()>14*86400000;return heading('Настройки')+card('Бюджет',ctx.buttonCycle()+`<p>Валюта: ${esc(d.settings.currency)}</p>${button('Изменить валюту','currency')}<p class="field-hint">При наличии финансовых данных валюта заблокирована. Автоматической конвертации нет.</p>`)+card('Оформление и приватность',`<div class="detail-stack">${ctx.buttonTheme()}${ctx.buttonSound()}${button(d.settings.privacyEnabled?'Показать суммы':'Скрыть суммы','privacy')}${button(d.settings.ozonCheckinEnabled?'Скрыть чек-ин Ozon':'Показывать чек-ин Ozon','ozon')}</div>`)+['accounts','categories','templates'].map((key)=>card(({accounts:'Счета',categories:'Категории',templates:'Шаблоны'})[key],button('Добавить','edit',key+':')+d[key].map(row=>`<div class="detail-row"><span>${esc(row.name)}</span><div>${button('↑','move',key+':'+row.id)}${button('Править','edit',key+':'+row.id)}</div></div>`).join(''))).join('')+card('Резервные копии',`<p>${esc(ctx.storageLabel())}</p><p>${last?'Последний экспорт JSON: '+new Date(last).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Вы ещё не сохраняли копию'}</p>${old?'<p>Сохраните копию, чтобы ваши записи были под рукой.</p>':''}<div class="detail-stack">${button('Скачать JSON','json')}${button('Скачать CSV','csv')}<label class="button-secondary">Восстановить JSON<input class="sr-only" id="backup-file" type="file" accept=".json,application/json"></label></div><p class="field-hint">Локальный резерв помогает при сбое записи, но не заменяет скачанную копию.</p>`);}
+
+ function plan() {
+   const d=get(),rules=d.recurringRules.filter(r=>!r.archivedAt&&r.active!==false);
+   const payments=d.recurringOccurrences.filter(o=>o.status==='reserved').sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+   return heading('План')+card('Регулярные платежи',
+     (!rules.length?'<p class="card-caption">Добавьте подписки и обязательные платежи — зарезервируем их в бюджете.</p>':'')+
+     rules.map(r=>{const next=forecastRecurring(r,today());return `<div class="plan-rule"><span class="recurring-badge" aria-label="Регулярный платёж">R</span><div class="plan-rule-copy"><strong>${esc(r.name)}</strong><small>${next?shortDate(next):'Нет будущих списаний'} · <span class="private-money">${esc(money(r.amountMinor))}</span></small></div><button type="button" class="icon-button row-icon" data-action="s4-edit" data-id="recurringRules:${esc(r.id)}" aria-label="Изменить ${esc(r.name)}">${icon('more')}</button></div>`;}).join('')+
+     (payments.length?`<h3 class="list-caption">К оплате</h3>${payments.map(o=>{const days=daysBetween(today(),o.dueDate);return `<div class="payment-row"><div><strong>${esc(o.name)}</strong><small>${shortDate(o.dueDate)}${days<=3?` · <span class="payment-warning">${days<0?'Дата прошла':days===0?'Сегодня':'Скоро списание'}</span>`:''}</small><span class="private-money">${esc(money(o.amountMinor))}</span></div>${button('Оплатить','pay',o.id,'button-tertiary')}</div>`;}).join('')}`:''),addButton('recurringRules','Добавить платёж'))+
+     card('Копилки',(!d.goals.length?'<p class="card-caption">На что хочется накопить? Начните с одной цели.</p>':'')+d.goals.map(g=>{
+       const p=goalProgress(d,g,today());
+       return `<div class="goal"><div class="goal-heading"><h3>${esc(g.name)}</h3><button type="button" class="icon-button row-icon" data-action="s4-edit" data-id="goals:${esc(g.id)}" aria-label="Изменить ${esc(g.name)}">${icon('more')}</button></div><p class="goal-amount private-money"><strong>${esc(money(p.saved))}</strong><span> из ${esc(money(g.targetMinor))}</span></p><div class="pace-track private-chart" ${d.settings.privacyEnabled?'hidden':''}><i style="transform:scaleX(${p.progress})"></i></div><p class="card-caption">К ${dateLabel(g.targetDate)}</p><p class="card-caption private-money">${p.left?'По '+esc(money(p.weekly))+' в неделю':'Цель достигнута'}</p>${button('Пополнить','fund',g.id,'button-tertiary goal-fund')}</div>`;
+     }).join(''),addButton('goals','Новая цель'));
+ }
+
+ const settingsRow=(label,action,value='',valueClass='')=>`<button type="button" class="settings-row" data-action="${action}"><span class="settings-label">${label}</span><span class="settings-value ${valueClass}">${value}</span>${icon('chevronRight','row-chevron')}</button>`;
+ const switchRow=(label,action,checked)=>`<button type="button" class="settings-row settings-switch" role="switch" aria-checked="${checked}" data-action="${action}"><span class="settings-label">${label}</span><span class="switch-track" aria-hidden="true"><span></span></span></button>`;
+ const settingsGroup=(title,rows,footer='',action='')=>`<section class="settings-group"><div class="section-heading"><h2>${title}</h2>${action}</div><div class="settings-list">${rows}</div>${footer?`<p class="settings-footnote">${footer}</p>`:''}</section>`;
+ function settings() {
+   const d=get(),last=d.meta.lastBackupAt,old=!last||Date.now()-new Date(last).getTime()>14*86400000;
+   const current=budget(),themeLabel={system:'Системная',light:'Светлая',dark:'Тёмная'}[d.settings.theme];
+   const groups=['accounts','categories','templates'].map(key=>{
+     const titles={accounts:'Счета',categories:'Категории',templates:'Шаблоны'};
+     const addLabels={accounts:'Добавить счёт',categories:'Добавить категорию',templates:'Добавить шаблон'};
+     const rows=d[key].map((row,i)=>`<div class="settings-entity-row"><button type="button" class="settings-row entity-edit" data-action="s4-edit" data-id="${key}:${esc(row.id)}" aria-label="Изменить ${esc(row.name)}"><span class="settings-label">${esc(row.name)}</span>${icon('chevronRight','row-chevron')}</button><button type="button" class="icon-button row-icon reorder-button" data-action="s4-move" data-id="${key}:${esc(row.id)}" aria-label="Переместить ${esc(row.name)} выше" ${i===0?'disabled':''}>${icon('arrowUp')}</button></div>`).join('');
+     return settingsGroup(titles[key],rows||'<p class="settings-empty">Пока ничего нет.</p>','',addButton(key,addLabels[key]));
+   }).join('');
+   return heading('Настройки')+
+     settingsGroup('Бюджет',settingsRow('Бюджет и цикл','edit-cycle',esc(money(current.baseBudget)),'private-money')+settingsRow('Валюта','s4-currency',esc(d.settings.currency)),'Изменения бюджета действуют со следующего цикла. Валюту можно сменить до первых записей.')+
+     settingsGroup('Оформление и приватность',settingsRow('Тема','cycle-theme',themeLabel)+switchRow('Звуки','toggle-sound',d.settings.soundEnabled!==false)+switchRow('Скрывать суммы','s4-privacy',!!d.settings.privacyEnabled)+switchRow('Чек-ин Ozon','s4-ozon',!!d.settings.ozonCheckinEnabled),'Чек-ин напоминает забрать морковки в Ozon. Его можно отключить, когда акция закончится.')+
+     groups+
+     settingsGroup('Резервные копии',`<div class="backup-status"><span class="list-caption">Хранилище</span><p>${esc(ctx.storageLabel())}</p></div><div class="backup-status"><span class="list-caption">Последняя копия JSON</span><p>${last?new Date(last).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Вы ещё не сохраняли копию'}</p>${old?'<small>Сохраните копию, чтобы ваши записи были под рукой.</small>':''}</div>`+settingsRow('Скачать JSON','s4-json')+settingsRow('Скачать CSV','s4-csv')+`<label class="settings-row import-row"><span class="settings-label">Восстановить JSON</span>${icon('chevronRight','row-chevron')}<input class="sr-only" id="backup-file" type="file" accept=".json,application/json"></label>`,'Локальный резерв помогает при сбое записи, но не заменяет скачанную копию.');
+ }
  const option=(id,label,selected)=>`<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(label)}</option>`;
  function editor(key,id){const d=get(),r=d[key].find(x=>x.id===id)||{},field=(label,name,value='',type='text')=>`<label class="field-group">${label}<input class="text-input" name="${name}" type="${type}" value="${esc(value)}" required maxlength="80"></label>`,acc=(name,value)=>`<label>Счёт<select class="text-input" name="${name}">${d.accounts.map(a=>option(a.id,a.name,value)).join('')}</select></label>`;
  let fields=field('Название','name',r.name||'');
@@ -39,7 +104,7 @@ export function createScreens(ctx) {
  }
  async function click(action,id){const d=get();if(!action.startsWith('s4-'))return false;const act=action.slice(3);
  if(act==='period'){offset=Number(id);render();}else if(act==='month'){monthOffset+=Number(id);render();}else if(act==='day'){selectedDay=id;render();}
- else if(act==='privacy'||act==='ozon'){await commit(c=>{const k=act==='privacy'?'privacyEnabled':'ozonCheckinEnabled';c.settings[k]=!c.settings[k];});render();}
+ else if(act==='privacy'||act==='ozon'){await commit(c=>{const k=act==='privacy'?'privacyEnabled':'ozonCheckinEnabled';c.settings[k]=!c.settings[k];});render();document.querySelector(`[data-action="${action}"]`)?.focus({preventScroll:true});}
  else if(act==='edit'){const [key,rid]=id.split(':');if(key==='templates')ctx.editTemplate(rid||null);else editor(key,rid);}
  else if(act==='move'){const [key,rid]=id.split(':');await commit(c=>{const i=c[key].findIndex(r=>r.id===rid);if(i>0)[c[key][i-1],c[key][i]]=[c[key][i],c[key][i-1]];c[key].forEach((r,j)=>r.sortOrder=j);});render();}
  else if(act==='delete'){confirmSheet('Удалить запись','Используемые записи защищены от удаления.','delete-confirm',id);}

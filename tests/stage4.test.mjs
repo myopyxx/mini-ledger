@@ -15,3 +15,30 @@ test('прогноз подписки выходит за границу тек�
 test('удаление подписки снимает резервы и сохраняет оплаченные связи',async()=>{const {removeRecurringRule}=await import('../js/recurrence.js');const d=seed();d.recurringRules=[{id:'r',name:'Подписка',amountMinor:100,accountId:'a',categoryId:null,anchorDate:'2026-01-01',cadence:'monthly'}];d.recurringOccurrences=[{id:'reserved',ruleId:'r',dueDate:'2026-01-02',amountMinor:100,accountId:'a',categoryId:null,status:'reserved'}];removeRecurringRule(d,'r');assert.equal(d.recurringRules.length,0);assert.equal(d.recurringOccurrences.length,0);const p=seed();p.recurringRules=[{id:'r',name:'Подписка',amountMinor:100,accountId:'a',categoryId:null,anchorDate:'2026-01-01',cadence:'monthly'}];p.recurringOccurrences=[{id:'paid',ruleId:'r',dueDate:'2026-01-02',amountMinor:100,accountId:'a',categoryId:null,status:'paid',paidOperationId:'op'},{id:'reserved',ruleId:'r',dueDate:'2026-02-02',amountMinor:100,accountId:'a',categoryId:null,status:'reserved'}];p.operations=[{id:'op',kind:'expense',date:'2026-01-02',amountMinor:100,accountId:'a',categoryId:null,occurrenceId:'paid'}];removeRecurringRule(p,'r','2026-02-01T00:00:00.000Z');assert.equal(p.recurringRules[0].active,false);assert.equal(p.recurringRules[0].archivedAt,'2026-02-01T00:00:00.000Z');assert.deepEqual(p.recurringOccurrences.map(x=>x.id),['paid']);assert.doesNotThrow(()=>normalizeSnapshot(p));});
 test('инсайт не сообщает рост на ноль',async()=>{const {impulseInsight}=await import('../js/insights.js');assert.match(impulseInsight({total:1000,impulse:250,share:.25},{total:1000,share:.251}),/не изменилась/);assert.match(impulseInsight({total:1000,impulse:0,share:0},{total:1000,share:0}),/не было/);});
 test('CSV записывает десятичную запятую без разделения колонки',()=>{const d=seed();d.operations=[{date:'2026-01-01',kind:'expense',amountMinor:12345,accountId:'a'}];assert.match(exportCSV(d),/;"123,45";/);});
+
+test('удалённая активная подписка освобождает бюджет и не создаёт резерв заново',async()=>{
+ const {removeRecurringRule,reconcileRecurringOccurrences}=await import('../js/recurrence.js');
+ const {calculateBudget}=await import('../js/budget.js');
+ const d=seed();
+ d.baseBudgetMinor=10000;
+ d.recurringRules=['remove','keep'].map((id,index)=>({id,name:id,active:true,amountMinor:(index+1)*100,accountId:'a',categoryId:null,anchorDate:'2026-01-01',cadence:'monthly'}));
+ reconcileRecurringOccurrences(d,'2026-01-01');
+ const before=calculateBudget(d,'2026-01-01');
+ assert.equal(before.reserved,300);
+ removeRecurringRule(d,'remove');
+ reconcileRecurringOccurrences(d,'2026-01-01');
+ const after=calculateBudget(d,'2026-01-01');
+ assert.equal(after.reserved,200);
+ assert.equal(after.available,before.available+100);
+ assert.deepEqual(d.recurringOccurrences.map(row=>row.ruleId),['keep']);
+ assert.doesNotThrow(()=>normalizeSnapshot(d));
+});
+
+test('инсайт одинаково округляет малые изменения в обе стороны',async()=>{
+ const {impulseInsight}=await import('../js/insights.js');
+ for(const priorShare of [.25,.249,.251]){
+  const text=impulseInsight({total:1000,impulse:250,share:.25},{total:1000,share:priorShare});
+  assert.match(text,/не изменилась/);
+  assert.doesNotMatch(text,/выросла|снизилась/);
+ }
+});

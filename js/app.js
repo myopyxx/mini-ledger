@@ -276,6 +276,9 @@ function icon(name, className = '') {
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+    chevronLeft: '<path d="m15 5-7 7 7 7"/>',
+    chevronRight: '<path d="m9 5 7 7-7 7"/>',
+    arrowUp: '<path d="M12 20V4m-6 6 6-6 6 6"/>',
     theme: '<path d="M20.6 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11.1 11.1Z"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
     receipt: '<path d="M6 3v18l3-2 3 2 3-2 3 2V3l-3 2-3-2-3 2-3-2ZM9 9h6M9 13h6"/>',
@@ -405,13 +408,13 @@ function renderToday() {
       <button class="icon-button" data-action="toggle-privacy" aria-label="${data.settings.privacyEnabled ? 'Показать суммы' : 'Скрыть суммы'}" aria-pressed="${data.settings.privacyEnabled}">${icon(data.settings.privacyEnabled ? 'eyeOff' : 'eye')}</button></div></header>
     <section class="hero-card ${risk}" aria-label="Безопасный остаток на сегодня">
       <div class="hero-topline"><div class="hero-copy"><p class="hero-caption">Можно сегодня</p>
-        <div class="hero-value" data-private-balance><span data-rolling-key="safe" data-rolling-label="${escapeHTML(money(budget.safe))}">${escapeHTML(safeNumber(budget.safe))}</span><span class="hero-currency" aria-hidden="true">${data.settings.privacyEnabled ? '' : escapeHTML(currencySymbol(data.settings.currency))}</span></div>
-        <p class="hero-note">${budget.available < 0 ? 'Бюджет превышен. Можно скорректировать темп.' : 'На маленькие радости и большие планы'}</p></div>
+        <div class="hero-value" data-private-balance><span data-rolling-key="safe" data-rolling-label="${escapeHTML(money(budget.safe))}">${escapeHTML(safeNumber(budget.safe))}</span><span class="hero-currency" aria-hidden="true">${data.settings.privacyEnabled ? '' : '&nbsp;'+escapeHTML(currencySymbol(data.settings.currency))}</span></div>
+        <p class="hero-note">${budget.baseBudget === 0 ? 'Укажите бюджет цикла, чтобы появился дневной ориентир' : budget.available < 0 ? 'Бюджет превышен. Можно скорректировать темп.' : 'На маленькие радости и большие планы'}</p></div>
         <div class="pace-ring" role="img" aria-label="${data.settings.privacyEnabled ? 'Темп расходов скрыт' : !hasVariableBudget ? 'Свободный бюджет для переменных расходов отсутствует' : `Потрачено ${Math.round(budget.progress * 100)} процентов свободного бюджета. Ориентир к концу дня — ${Math.round(budget.pace * 100)} процентов`} ">
           <svg viewBox="0 0 104 104"><circle class="ring-track" cx="52" cy="52" r="43"/><circle class="ring-progress" cx="52" cy="52" r="43" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - progress)}" transform="rotate(-90 52 52)"/>${!data.settings.privacyEnabled ? `<circle class="ring-marker" cx="${markerX}" cy="${markerY}" r="3.4"/>` : ''}</svg>
           <span class="ring-label">${data.settings.privacyEnabled ? '••' : !hasVariableBudget ? 'Нет<br>лимита' : budget.progress > 9.99 ? '999%+' : `${Math.round(budget.progress * 100)}%`}</span></div>
       </div>
-      <div class="hero-bottom"><span>${budget.available < 0 ? 'Перерасход' : !hasVariableBudget ? 'Свободный бюджет исчерпан' : budget.progress > budget.pace ? 'Чуть быстрее плана' : 'В своём темпе'}</span><button class="button-tertiary" data-action="show-breakdown">Как считается</button></div>
+      <div class="hero-bottom"><span>${budget.baseBudget === 0 ? 'Бюджет ещё не задан' : budget.available < 0 ? 'Перерасход' : !hasVariableBudget ? 'Свободный бюджет исчерпан' : budget.progress > budget.pace ? 'Чуть быстрее плана' : 'В своём темпе'}</span><button class="button-tertiary" data-action="show-breakdown">Как считается</button></div>
     </section>
     <div class="dashboard-tools"><button class="button-tertiary" data-action="edit-cycle">Бюджет и цикл</button><button class="button-tertiary" data-action="toggle-sound" aria-pressed="${data.settings.soundEnabled !== false}">Звук ${data.settings.soundEnabled !== false ? 'включён' : 'выключен'}</button></div>
     <p class="cycle-caption">${escapeHTML(shortDate(budget.start))} — ${escapeHTML(shortDate(addDays(budget.end, -1)))}${budget.carryIn ? ` · Перенос ${escapeHTML(money(budget.carryIn))}` : ''}</p>
@@ -420,7 +423,7 @@ function renderToday() {
     </section>
     <section class="templates-section"><div class="section-heading"><h2>Одним касанием</h2><button class="button-tertiary" data-action="manage-templates">Настроить</button></div>
       ${renderTemplates(false)}</section>
-    <button class="carrot-card" data-action="show-carrots"><span class="carrot-icon">${icon('carrot')}</span><span class="carrot-copy"><span class="carrot-title">${carrots ? 'Спокойный темп приносит плоды' : 'День за днём — с заботой о себе'}</span><span>${pending ? 'Сегодняшняя морковка созреет завтра' : 'Морковка за день в пределах лимита'}</span></span><strong class="carrot-count">${carrots}</strong></button>
+    <button class="carrot-card" data-action="show-carrots"><span class="carrot-icon">${icon('carrot')}</span><span class="carrot-copy"><span class="carrot-title">${carrots ? 'Спокойный темп приносит плоды' : 'День за днём — с заботой о&nbsp;себе'}</span><span>${pending ? 'Сегодняшняя морковка созреет завтра' : 'Морковка за день в пределах лимита'}</span></span><strong class="carrot-count">${carrots}</strong></button>
     <section class="transactions-section"><div class="section-heading"><h2>Операции</h2><span class="section-meta"><span data-rolling-key="spent">${escapeHTML(money(budget.spent))}</span> за период</span></div>
       <label class="search-field">${icon('search')}<input id="transaction-search" type="search" inputmode="search" placeholder="Заметка, тег или точная сумма" value="${escapeHTML(searchQuery)}" aria-label="Поиск операций" autocomplete="off"></label>
       <div id="account-filter">${selectedAccount ? `<button class="filter-chip" data-action="clear-account-filter">${escapeHTML(data.accounts.find((account) => account.id === selectedAccount)?.name)} · Все счета</button>` : ''}</div>
@@ -518,7 +521,7 @@ function renderQuickAdd() {
   const keys = [['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/'], ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*'], ['1', '1'], ['2', '2'], ['3', '3'], ['−', '-'], [',', '.'], ['0', '0'], ['⌫', 'backspace'], ['+', '+']];
   return `${sheetHeader(draft.id ? 'Изменить запись' : draft.isTrial ? 'Пробная запись' : 'Новая запись')}
     <div class="sheet-scroll"><div class="entry-kind" role="group" aria-label="Тип операции">${[['expense', 'Расход'], ['income', 'Доход'], ['transfer', 'Перевод']].map(([kind, label]) => `<button data-action="entry-kind" data-kind="${kind}" class="${draft.kind === kind ? 'is-selected' : ''}" aria-pressed="${draft.kind === kind}">${label}</button>`).join('')}</div>
-    <div class="amount-display"><p class="amount-expression" id="entry-expression">0</p><p class="amount-value" id="entry-value" aria-live="off">0 <span>${escapeHTML(currencySymbol(data.settings.currency))}</span></p><button class="button-tertiary" data-action="clear-amount">Очистить</button></div>
+    <div class="amount-display"><p class="amount-expression" id="entry-expression" hidden>0</p><p class="amount-value" id="entry-value" aria-live="off">0 <span>${escapeHTML(currencySymbol(data.settings.currency))}</span></p><button class="button-tertiary" data-action="clear-amount" hidden>Очистить</button></div>
     ${renderTemplates(true)}
     <div class="entry-selectors"><label class="select-field"><span id="entry-account-label">${draft.kind === 'transfer' ? 'Со счёта' : 'Счёт'}</span><select id="entry-account" aria-label="Счёт списания">${accountOptions(draft.accountId)}</select></label><label class="select-field" id="entry-category-field" ${draft.kind === 'transfer' ? 'hidden' : ''}><span>Категория</span><select id="entry-category" aria-label="Категория">${categoryOptions(draft.kind, draft.categoryId)}</select></label><label class="select-field" id="entry-transfer-field" ${draft.kind === 'transfer' ? '' : 'hidden'}><span>На счёт</span><select id="entry-destination" aria-label="Счёт зачисления">${accountOptions(draft.toAccountId)}</select></label></div>
     <div class="context-tags" id="entry-contexts" role="group" aria-label="Контекст траты" ${draft.kind === 'transfer' ? 'hidden' : ''}>${CONTEXTS.map((tag) => `<button class="context-chip ${draft.contextTag === tag ? 'is-selected' : ''}" data-action="entry-context" data-tag="${tag}" aria-pressed="${draft.contextTag === tag}">${tag}</button>`).join('')}</div>
@@ -542,12 +545,16 @@ function updateAmount() {
   const value = modalRoot.querySelector('#entry-value');
   if (!expression || !value) return;
   expression.textContent = (draft.expression || '0').replaceAll('*', '×').replaceAll('/', '÷').replaceAll('.', ',');
+  let showExpression = /[+*/-]/.test(draft.expression);
   try {
     const amount = evaluateExpression(draft.expression || '0', data.settings.currency);
-    value.textContent = `${formatNumber(amount, data.settings.currency)} ${currencySymbol(data.settings.currency)}`;
+    showExpression ||= amount > 0;
+    value.textContent = `${formatNumber(amount, data.settings.currency)}\u00a0${currencySymbol(data.settings.currency)}`;
   } catch {
     value.textContent = `— ${currencySymbol(data.settings.currency)}`;
   }
+  expression.hidden = !showExpression;
+  modalRoot.querySelector('[data-action="clear-amount"]').hidden = !showExpression;
   const save = modalRoot.querySelector('#entry-save');
   save.textContent = draft.isTrial ? 'Сохранить пробную' : draft.id ? 'Сохранить изменения' : draft.kind === 'transfer' ? 'Перевести' : draft.kind === 'income' ? 'Записать доход' : 'Записать расход';
   hideError('entry-error');
@@ -785,14 +792,11 @@ function updateTransactionList() {
 
 
 function activeTab() { const tab = location.hash.slice(1); return ['today','analytics','plan','settings'].includes(tab) ? tab : 'today'; }
-const screens = createScreens({get:()=>data, commit:commitChange, render, money, esc:escapeHTML,
+const screens = createScreens({get:()=>data, commit:commitChange, render, money, icon, esc:escapeHTML,
   stamp, today, budget:metrics, cycle:cycleForDate, modal:openModal, close:closeModal,
   toast:showToast, editTemplate, budgetAt:date=>calculateBudget(data,date), amount:value=>evaluateExpression(value,data.settings.currency),
   input:value=>inputAmount(value,data.settings.currency), header:sheetHeader,
-  storageLabel, success:()=>sound.play('success'),
-  buttonCycle:()=>'<button class="button-secondary" data-action="edit-cycle">Бюджет и цикл</button>',
-  buttonTheme:()=>'<button class="button-secondary" data-action="cycle-theme">Тема: '+({system:'Системная',light:'Светлая',dark:'Тёмная'})[data.settings.theme]+'</button>',
-  buttonSound:()=>'<button class="button-secondary" data-action="toggle-sound">Звук: '+(data.settings.soundEnabled?'включён':'выключен')+'</button>'
+  storageLabel, success:()=>sound.play('success')
 });
 document.addEventListener('change',event=>{void screens.file(event.target);});
 
