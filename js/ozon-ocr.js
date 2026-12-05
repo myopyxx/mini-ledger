@@ -1,5 +1,30 @@
 import { todayMoscow, addDays, daysBetween } from './dates.js';
-const months=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+const months = [
+ /^(?:янв|январь|января)$/, /^(?:фев|февр|февраль|февраля)$/,
+ /^(?:мар|март|марта)$/, /^(?:апр|апрель|апреля)$/, /^(?:май|мая)$/,
+ /^(?:июн|июнь|июня)$/, /^(?:июл|июль|июля)$/,
+ /^(?:авг|август|августа)$/, /^(?:сен|сент|сентябрь|сентября)$/,
+ /^(?:окт|октябрь|октября)$/, /^(?:ноя|нояб|ноябрь|ноября)$/,
+ /^(?:дек|декабрь|декабря)$/
+];
+function receiptDate(lines, today) {
+ for (const line of lines) {
+  const relative = line.match(/(?:^|[^\p{L}\p{N}])(сегодня|вчера)(?=$|[^\p{L}\p{N}])/iu);
+  if (relative) return relative[1].toLowerCase() === 'вчера' ? addDays(today, -1) : today;
+  const numeric = line.match(/(?:^|[^\p{L}\p{N}])(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/u);
+  const word = !numeric && line.match(/(?:^|[^\p{L}\p{N}])(\d{1,2})\s+([а-яё]+)\.?(?:\s+(\d{4})(?!\d))?/iu);
+  if (!numeric && !word) continue;
+  const [, day, token, explicitYear] = numeric || word;
+  const month = numeric ? Number(token) : months.findIndex(pattern => pattern.test(token.toLowerCase())) + 1;
+  if (!month) continue;
+  let year = Number(explicitYear || today.slice(0, 4));
+  const dayMonth = String(month).padStart(2, '0') + '-' + day.padStart(2, '0');
+  if (!explicitYear && year + '-' + dayMonth > today) year--;
+  const candidate = String(year).padStart(4, '0') + '-' + dayMonth;
+  try { daysBetween(candidate, today); return candidate; } catch { /* Keep looking for a valid date. */ }
+ }
+ return today;
+}
 const noise=/^(?:ozon банк|ozon карта|детали операции|операция выполнена|успешно|чек|повторить|поделиться|справка|скрыть|служба поддержки|lte|5g|4g|мтс|билайн|мегафон|tele2|феникс|\d{1,2}:\d{2}|\d{1,3}\s*%)$/i;
 const auxiliary=/к[еэ]шб[эе]к|начислено|баллы|морковки|комиссия|баланс|остаток|доступно/i;
 const amountPattern=/([+−–-]?)\s*(\d[\d \u00a0\u202f]*(?:[.,]\d{2})?)\s*(?:₽|руб\.?)/i;
@@ -7,26 +32,35 @@ export function parseBankScreenshotText(rawText,{accounts=[],categories=[],nowDa
  if(typeof rawText!=='string'||rawText.length>100000)return null;
  const today=typeof nowDate==='string'?nowDate:todayMoscow(nowDate||new Date());
  const lines=rawText.replace(/^\s*MINI_LEDGER_OCR:\s*/i,'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
- let main=null;
- for(let i=0;i<lines.length;i++){
-  const line=lines[i];if(auxiliary.test(line))continue;
-  // A label may be on the line before or after its monetary value.
-  if(auxiliary.test(lines[i-1]||'')&&!amountPattern.test(lines[i-1]))continue;
-  const match=line.match(amountPattern);if(match){main=match;break;}
+ const candidates = [];
+ for (let i = 0; i < lines.length; i++) {
+  const line = lines[i];
+  if (auxiliary.test(line)) continue;
+  const match = line.match(amountPattern);
+  if (!match) continue;
+  const previous = lines[i - 1] || '';
+  if (auxiliary.test(previous) && !amountPattern.test(previous)) {
+   // A signed debit can be the purchase immediately after a reversed cashback pair.
+   const beforeLabel = candidates[candidates.length - 1];
+   const isDebit = /^[−–-]$/.test(match[1]);
+   if (!isDebit || beforeLabel?.index !== i - 2 || !beforeLabel.reversedAux) continue;
+  }
+  const next = lines[i + 1] || '';
+  const afterLabel = (lines[i + 2] || '').match(amountPattern);
+  const isStandalone = match[0].trim() === line;
+  // Prefer the forward pair when a cashback label already has a value after it.
+  const reversedAux = !match[1] && isStandalone && auxiliary.test(next) && !amountPattern.test(next)
+   && (!afterLabel || /^[−–-]$/.test(afterLabel[1]));
+  candidates.push({ match, index: i, reversedAux });
  }
+ const main = (candidates.find(candidate => !candidate.reversedAux) || candidates[0])?.match;
  if(!main)return null;
  const numeric=main[2].replace(/[ \u00a0\u202f]/g,'').replace(',','.');
  const [rub,kopecks='']=numeric.split('.');const minor=BigInt(rub)*100n+BigInt(kopecks.padEnd(2,'0'));
  if(minor<=0n||minor>BigInt(Number.MAX_SAFE_INTEGER))return null;
  const full=lines.join('\n');
  const kind=main[1]==='+'||/пополнение|зачисление|возврат/i.test(full)?'income':/перевод/i.test(full)&&!/оплата по сбп/i.test(full)?'transfer':'expense';
- let date=today;
- const dateLine=lines.find(s=>/сегодня|вчера|\d{1,2}[.]\d{1,2}[.]\d{4}|\d{1,2}\s+[а-яё]+/i.test(s));
- if(dateLine){if(/вчера/i.test(dateLine))date=addDays(today,-1);else if(!/сегодня/i.test(dateLine)){
-  const numericDate=dateLine.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/),wordDate=dateLine.match(/(\d{1,2})\s+([а-яё]+)\.?\s*(\d{4})?/i);
-  let year,month,day;if(numericDate){[,day,month,year]=numericDate;}else if(wordDate){day=wordDate[1];month=months.findIndex(m=>wordDate[2].toLowerCase().startsWith(m))+1;year=wordDate[3]||today.slice(0,4);}
-  if(month){const candidate=`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;try{daysBetween(candidate,today);date=candidate;if(!numericDate&&!wordDate[3]&&date>today)date=date.replace(/^\d{4}/,String(Number(year)-1));}catch{}}
- }}
+ const date = receiptDate(lines, today);
  const note=lines.find(s=>!noise.test(s)&&!auxiliary.test(s)&&!amountPattern.test(s)&&!/^сегодня|^вчера|^\d{1,2}[.\s]|^оплата|^покупка|^перевод|^пополнение|^зачисление|^возврат/i.test(s))||'';
  let names=[];
  if(/пят[её]рочка|магнит|дикси|вкусвилл|лента|красное/i.test(note))names=['продукты'];
